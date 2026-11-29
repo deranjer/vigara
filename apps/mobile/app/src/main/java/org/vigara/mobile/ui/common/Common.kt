@@ -259,6 +259,21 @@ fun ChipRow(options: List<Pair<String, String>>, selected: String?, onSelect: (S
 }
 
 @Composable
+fun DeviceFilterChips(devices: Map<String, String>, selected: Set<String>, onChange: (Set<String>) -> Unit) {
+    if (devices.isEmpty() && selected.isEmpty()) return
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FilterChip(selected.isEmpty(), { onChange(emptySet()) }, label = { Text("All devices") })
+        devices.entries.sortedBy { it.value.lowercase() }.forEach { (id, name) ->
+            val checked = id in selected
+            FilterChip(checked, { onChange(if (checked) selected - id else selected + id) }, label = { Text(name) })
+        }
+    }
+}
+
+@Composable
 fun Spinner(modifier: Modifier = Modifier) {
     CircularProgressIndicator(modifier.size(18.dp), strokeWidth = 2.dp)
 }

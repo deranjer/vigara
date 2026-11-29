@@ -49,6 +49,7 @@ import org.vigara.mobile.data.User
 import org.vigara.mobile.data.VigaraApi
 import org.vigara.mobile.ui.common.AppScaffold
 import org.vigara.mobile.ui.common.ConfirmDialog
+import org.vigara.mobile.ui.common.DeviceFilterChips
 import org.vigara.mobile.ui.common.EmptyState
 import org.vigara.mobile.ui.common.InfoBanner
 import org.vigara.mobile.ui.common.ItemCard
@@ -87,6 +88,7 @@ private fun runtimeOf(stack: StackSummary, hosts: List<HostEntry>): Triple<Int, 
 fun StacksScreen(api: VigaraApi, user: User, onOpen: (String) -> Unit, onImport: () -> Unit, onGit: () -> Unit) {
     val stacks = rememberLoad(pollMs = 15_000) { api.get<StackListing>("/api/stacks") to api.get<Fleet>("/api/containers").hosts }
     var search by remember { mutableStateOf("") }
+    var devices by remember { mutableStateOf(emptySet<String>()) }
     var creating by remember { mutableStateOf(false) }
     AppScaffold("Stacks", actions = {
         if (user.canOperate) TextButton({ creating = true }) { Text("New") }
@@ -95,10 +97,21 @@ fun StacksScreen(api: VigaraApi, user: User, onOpen: (String) -> Unit, onImport:
     }) { padding ->
         Column(Modifier.padding(padding)) {
             OutlinedTextField(search, { search = it }, singleLine = true, placeholder = { Text("Search stacks") }, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp))
+            stacks.data?.let { (listing, hosts) ->
+                if (listing.configured) {
+                    val deviceOptions = listing.stacks.filter { it.agentId.isNotBlank() }
+                        .associate { it.agentId to it.deviceName.ifBlank { "Unknown device" } } +
+                        hosts.associate { it.agentId to it.name }
+                    DeviceFilterChips(deviceOptions, devices, { devices = it })
+                }
+            }
             LoadedContent(stacks) { (listing, hosts) ->
                 val list = listing.stacks
                 val needle = search.trim().lowercase()
-                val shown = list.filter { needle.isEmpty() || listOf(it.id, it.name, it.projectName, it.deviceName).any { f -> f.lowercase().contains(needle) } }
+                val shown = list.filter { stack ->
+                    (devices.isEmpty() || stack.agentId in devices) &&
+                        (needle.isEmpty() || listOf(stack.id, stack.name, stack.projectName, stack.deviceName).any { it.lowercase().contains(needle) })
+                }
                     .sortedBy { it.name.ifBlank { it.id }.lowercase() }
                 if (!listing.configured) EmptyState("Stack storage is not configured yet. Admins can set up the Git repository from the Git button.")
                 else if (shown.isEmpty()) EmptyState(if (list.isEmpty()) "No stacks yet. Use New to create one or Import to adopt an existing Compose project." else "No stacks match.")

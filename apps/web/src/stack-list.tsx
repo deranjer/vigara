@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useAtom } from 'jotai'
+import { useAtomValue } from 'jotai'
 import { useMediaQuery } from '@mantine/hooks'
 import { Alert, Button, Card, Checkbox, Group, Loader, Menu, Modal, SegmentedControl, SimpleGrid, Stack, Table, Text, TextInput, Title, UnstyledButton } from '@mantine/core'
 import { IconChevronDown, IconDots, IconExternalLink, IconGitBranch, IconPlus, IconRefresh, IconSearch } from '@tabler/icons-react'
+import { DeviceFilter } from './device-filter'
 import { relativeTime } from './overview-utils'
 import { formatRoute, route } from './route'
-import { deviceScopeAtom } from './scope'
+import { deviceScopeAtom, matchesDevice } from './scope'
 import { runStackActions } from './stack-actions'
 import { stackBrowserLinks } from './stack-browser-links'
 import { NewStack, type ApprovedTarget } from './stack-management'
@@ -94,7 +95,7 @@ export function StackList({ onOpen, onPull, role }: { onOpen: (id: string) => vo
   // Phones get the cards: a table this wide only scrolls sideways there.
   const phone = useMediaQuery('(max-width: 47.99em)') ?? false
   const layout: View = phone ? 'cards' : view
-  const [scope, setScope] = useAtom(deviceScopeAtom)
+  const scope = useAtomValue(deviceScopeAtom)
   const actionLock = useRef(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [outcomes, setOutcomes] = useState<Outcome[]>([])
@@ -126,14 +127,17 @@ export function StackList({ onOpen, onPull, role }: { onOpen: (id: string) => vo
   }, [])
 
   const all = listing?.stacks ?? []
-  const scoped = useMemo(() => filterStacks(all, query, scope ?? '', 'name'), [all, query, scope])
+  const onSelectedDevices = useMemo(() => all.filter((stack) => matchesDevice(scope, stack.agentId)), [all, scope])
+  const scoped = useMemo(() => filterStacks(onSelectedDevices, query, 'name'), [onSelectedDevices, query])
   const labelled = useMemo(() => scoped.map((stack) => ({ stack, labels: stackLabels(stack, hosts, updates) })), [scoped, hosts, updates])
   const counts = useMemo(() => stackFilterCounts(labelled.map((item) => item.labels)), [labelled])
   const rows = labelled.filter((item) => matchesStackFilter(item.labels, filter))
-  const devices = new Map(all.filter((stack) => stack.agentId).map((stack) => [stack.agentId, deviceLabel(stack)]))
-  const showDevice = !scope && devices.size > 1
-  const scopeName = scope ? devices.get(scope) ?? hosts.find((host) => host.agentId === scope)?.name ?? 'one device' : null
-  const onlyDevice = devices.size === 1 ? [...devices.values()][0] : null
+  const stackDevices = new Map(all.filter((stack) => stack.agentId).map((stack) => [stack.agentId, deviceLabel(stack)]))
+  const devices = new Map([...stackDevices, ...hosts.map((host) => [host.agentId, host.name] as const)])
+  const showDevice = scope.length !== 1 && stackDevices.size > 1
+  const scopeName = scope.length === 1 ? devices.get(scope[0]) ?? '1 device' : scope.length > 1 ? `${scope.length} devices` : undefined
+  const onlyDevice = stackDevices.size === 1 ? [...stackDevices.values()][0] : null
+  const bulkTargets = bulkStacks(onSelectedDevices, hosts, true)
 
   async function run(action: StackAction, ids: string[]) {
     if (actionLock.current) return
@@ -148,7 +152,7 @@ export function StackList({ onOpen, onPull, role }: { onOpen: (id: string) => vo
     } catch (cause) { setOutcomes([{ name: 'Stack action', ok: false, message: cause instanceof Error ? cause.message : 'The stack action failed.' }]) }
     finally { actionLock.current = false; setBusy(null); setRefresh((value) => value + 1) }
   }
-  const allFor = (action: 'start' | 'stop') => setConfirm({ action, stacks: bulkStacks(all, hosts, true), single: false })
+  const allFor = (action: 'start' | 'stop') => setConfirm({ action, stacks: bulkTargets, single: false })
 
   function rowActions(stack: StackSummary, card = false): ReactNode {
     const blocker = stackActionBlocker(stack, hosts, role)
@@ -179,7 +183,7 @@ export function StackList({ onOpen, onPull, role }: { onOpen: (id: string) => vo
         <Text size="sm" c="dimmed" mt={4} className="vg-meta-row">
           {listing?.branch && <span className="vg-nowrap"><IconGitBranch size={13} aria-hidden="true" /> <span className="vg-mono">{listing.branch}</span></span>}
           {listing && <span>{scoped.length === all.length ? `${all.length} stack${all.length === 1 ? '' : 's'}` : `${scoped.length} of ${all.length} stacks`}</span>}
-          {scopeName ? <span>on {scopeName} · <a href="#" onClick={(event) => { event.preventDefault(); setScope(null) }}>show all devices</a></span> : onlyDevice && <span>on {onlyDevice}</span>}
+          {(scopeName ?? onlyDevice) && <span>on {scopeName ?? onlyDevice}</span>}
           <a href={formatRoute(route('settings', 'git'))}>Repository settings</a>
         </Text>
       </div>
@@ -193,8 +197,8 @@ export function StackList({ onOpen, onPull, role }: { onOpen: (id: string) => vo
             <Menu.Item disabled={!configured} onClick={() => openSettings('profiles')}>Profiles and assignments</Menu.Item>
             <Menu.Item onClick={() => openSettings('git')}>Git settings</Menu.Item>
             <Menu.Divider />
-            <Menu.Item disabled={!!busy || !bulkStacks(all, hosts, true).length} onClick={() => allFor('start')}>Start all stacks…</Menu.Item>
-            <Menu.Item color="red" disabled={!!busy || !bulkStacks(all, hosts, true).length} onClick={() => allFor('stop')}>Stop all stacks…</Menu.Item>
+            <Menu.Item disabled={!!busy || !bulkTargets.length} onClick={() => allFor('start')}>Start all stacks{scope.length ? ' on selected devices' : ''}…</Menu.Item>
+            <Menu.Item color="red" disabled={!!busy || !bulkTargets.length} onClick={() => allFor('stop')}>Stop all stacks{scope.length ? ' on selected devices' : ''}…</Menu.Item>
           </Menu.Dropdown>
         </Menu>
       </Group>
@@ -211,6 +215,7 @@ export function StackList({ onOpen, onPull, role }: { onOpen: (id: string) => vo
       {!all.length && <Alert mb="md" color="blue" title="Already running Vigara, Caddy, or other Compose projects?"><Text size="sm">Import them from your enrolled host to add their configuration to Git without restarting containers.</Text><Button mt="sm" variant="light" onClick={() => setImporting(true)}>Find existing stacks</Button></Alert>}
       <div className="vg-toolbar vg-filterbar">
         <TextInput size="xs" leftSection={<IconSearch size={14} />} placeholder="Filter stacks" value={query} onChange={(event) => setQuery(event.currentTarget.value)} className="vg-filter" aria-label="Filter stacks" />
+        <DeviceFilter devices={devices} toolbar />
         <SegmentedControl size="xs" className="vg-scroll-x" value={filter} onChange={(value) => setFilter(value as StackFilter)} aria-label="Show" data={(Object.keys(filterNames) as StackFilter[]).filter((key) => key === 'all' || key === 'attention' || counts[key] > 0 || key === filter).map((key) => ({ value: key, label: `${filterNames[key]} ${counts[key]}` }))} />
         <span className="vg-grow" />
         {!phone && <SegmentedControl size="xs" value={view} onChange={(value) => { setView(value as View); try { localStorage.setItem('vigara.stack-view', value) } catch { /* The layout preference is optional. */ } }} data={[{ value: 'table', label: 'Table' }, { value: 'cards', label: 'Cards' }]} aria-label="Layout" />}

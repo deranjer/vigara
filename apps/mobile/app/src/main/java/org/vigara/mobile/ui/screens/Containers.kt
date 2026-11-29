@@ -60,6 +60,7 @@ import org.vigara.mobile.data.VigaraApi
 import org.vigara.mobile.data.str
 import org.vigara.mobile.ui.common.AppScaffold
 import org.vigara.mobile.ui.common.ChipRow
+import org.vigara.mobile.ui.common.DeviceFilterChips
 import org.vigara.mobile.ui.common.ConfirmDialog
 import org.vigara.mobile.ui.common.EmptyState
 import org.vigara.mobile.ui.common.ErrorBanner
@@ -108,7 +109,7 @@ suspend fun runContainerAction(api: VigaraApi, hostId: String, ref: String, acti
 fun ContainersScreen(api: VigaraApi, user: User, onOpen: (String, String) -> Unit) {
     val fleet = rememberLoad(pollMs = 10_000) { api.get<Fleet>("/api/containers").hosts }
     var search by remember { mutableStateOf("") }
-    var host by remember { mutableStateOf<String?>(null) }
+    var devices by remember { mutableStateOf(emptySet<String>()) }
     var state by remember { mutableStateOf<String?>(null) }
     AppScaffold("Containers") { padding ->
         Column(Modifier.padding(padding)) {
@@ -117,12 +118,14 @@ fun ContainersScreen(api: VigaraApi, user: User, onOpen: (String, String) -> Uni
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
             )
             val hosts = fleet.data.orEmpty()
-            if (hosts.size > 1) ChipRow(hosts.map { it.agentId to it.name }, host, { host = it }, "All hosts")
-            val states = hosts.flatMap { h -> h.containers.map { it.state } }.groupingBy { it }.eachCount()
-            if (states.isNotEmpty()) ChipRow(states.entries.sortedBy { it.key }.map { it.key to "${it.key} ${it.value}" }, state, { state = it }, "All states")
+            DeviceFilterChips(hosts.associate { it.agentId to it.name }, devices, { devices = it })
+            val scopedHosts = hosts.filter { devices.isEmpty() || it.agentId in devices }
+            val states = scopedHosts.flatMap { h -> h.containers.map { it.state } }.groupingBy { it }.eachCount()
+            val stateOptions = (states.keys + listOfNotNull(state)).sorted().map { it to "$it ${states[it] ?: 0}" }
+            if (stateOptions.isNotEmpty()) ChipRow(stateOptions, state, { state = it }, "All states")
             LoadedContent(fleet) { list ->
                 val needle = search.trim().lowercase()
-                val shown = list.filter { host == null || it.agentId == host }.map { h ->
+                val shown = scopedHosts.map { h ->
                     h to h.containers.filter { c ->
                         (state == null || c.state == state) &&
                             (needle.isEmpty() || listOf(c.name, c.image, c.project, c.service, c.id, h.name).any { it.lowercase().contains(needle) })

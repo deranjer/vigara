@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useAtom } from 'jotai'
 import { useMediaQuery } from '@mantine/hooks'
 import { Alert, Badge, Button, Card, Checkbox, Code, Group, Modal, MultiSelect, NumberInput, Select, Stack, Table, Tabs, Text, TextInput, Title, UnstyledButton } from '@mantine/core'
 import { route as routeOf, type Route } from './route'
 import { streamRecreate } from './container-actions'
 import { canManage as canManageHost } from './container-utils'
+import { DeviceFilter } from './device-filter'
 import { deviceScopeAtom } from './scope'
 import { defaultImageUpdateFilters, selectImageUpdates, type ImageUpdateSort } from './image-update-list'
 
@@ -37,10 +38,7 @@ export function ImageUpdates({ role, onNavigate }: { role: string; onNavigate: (
   const [items, setItems] = useState<Item[]>([])
   const [activeTab, setActiveTab] = useState<string | null>('updates')
   const [scope, setScope] = useAtom(deviceScopeAtom)
-  const [filterState, setFilterState] = useState({ ...defaultImageUpdateFilters })
-  // The device filter is the shared device switcher; the other filters are local to this page.
-  const filters = useMemo(() => ({ ...filterState, device: scope ?? '' }), [filterState, scope])
-  const setFilters = (next: typeof filterState) => { setFilterState(next); setScope(next.device || null) }
+  const [filters, setFilters] = useState({ ...defaultImageUpdateFilters })
   const [trackingItem, setTrackingItem] = useState<Item | null>(null)
   const [trackingTag, setTrackingTag] = useState('')
   const [hosts, setHosts] = useState<Host[]>([])
@@ -65,8 +63,8 @@ export function ImageUpdates({ role, onNavigate }: { role: string; onNavigate: (
     setBusy(true); setError(''); setNotice('')
     try { await work(); setNotice(message) } catch (e) { setError(e instanceof Error ? e.message : 'Request failed.') } finally { setBusy(false) }
   }
-  const visibleItems = selectImageUpdates(items, filters)
-  const devices = Array.from(new Map([...hosts.map(h => [h.agentId, h.device] as const), ...items.map(i => [i.agentId, i.device] as const)]).entries()).map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label))
+  const visibleItems = selectImageUpdates(items, { ...filters, devices: scope })
+  const devices = new Map([...hosts.map(h => [h.agentId, h.device] as const), ...items.map(i => [i.agentId, i.device] as const)])
   const hostErrors = new Set(hosts.filter(h => h.message).map(h => h.agentId))
   const tiers = new Map(hosts.map(host => [host.agentId, host.dockerTier]))
   const changed = visibleItems.filter(item => {
@@ -133,13 +131,13 @@ export function ImageUpdates({ role, onNavigate }: { role: string; onNavigate: (
         <Card withBorder><Stack gap="sm">
           <TextInput label="Search containers and images" placeholder="Container, image, device, stack, or platform" value={filters.search} onChange={e => setFilters({ ...filters, search: e.currentTarget.value })} />
           <Group grow align="end">
-            <Select label="Device" placeholder="All devices" clearable searchable data={devices} value={filters.device || null} onChange={device => setFilters({ ...filters, device: device ?? '' })} />
+            <DeviceFilter devices={devices} />
             <Select label="Status" placeholder="All statuses" clearable data={[{ value: 'noncurrent', label: 'Hide current' }, { value: 'available', label: 'Image changed' }, { value: 'current', label: 'Current' }, { value: 'pinned', label: 'Needs tracking tag' }, { value: 'unknown', label: 'Unable to check' }, { value: 'ignored', label: 'Ignored' }]} value={filters.status || null} onChange={status => setFilters({ ...filters, status: status ?? '' })} />
             <Select label="Management" placeholder="All containers" clearable data={[{ value: 'managed', label: 'Managed stacks' }, { value: 'external', label: 'External containers' }]} value={filters.scope || null} onChange={scope => setFilters({ ...filters, scope: scope ?? '' })} />
           </Group>
           <Group justify="space-between" align="end">
             <Group align="end"><Select label="Sort by" allowDeselect={false} data={[{ value: 'container', label: 'Container' }, { value: 'device', label: 'Device' }, { value: 'image', label: 'Image' }, { value: 'status', label: 'Status' }, { value: 'checked', label: 'Last checked' }]} value={filters.sort} onChange={sort => setFilters({ ...filters, sort: (sort ?? 'container') as ImageUpdateSort })} /><Button variant="light" onClick={() => setFilters({ ...filters, descending: !filters.descending })}>{filters.descending ? 'Descending ↓' : 'Ascending ↑'}</Button></Group>
-            <Group>{canManage && <Button variant="light" disabled={busy || !eligible.length} onClick={() => { setReview(eligible); setSelection(eligible) }}>Update visible…</Button>}<Text size="sm" c="dimmed">{visibleItems.length} of {items.length} containers</Text><Button variant="subtle" onClick={() => setFilters({ ...defaultImageUpdateFilters })}>Reset filters</Button></Group>
+            <Group>{canManage && <Button variant="light" disabled={busy || !eligible.length} onClick={() => { setReview(eligible); setSelection(eligible) }}>Update visible…</Button>}<Text size="sm" c="dimmed">{visibleItems.length} of {items.length} containers</Text><Button variant="subtle" onClick={() => { setFilters({ ...defaultImageUpdateFilters }); setScope([]) }}>Reset filters</Button></Group>
           </Group>
         </Stack></Card>
     <Card withBorder><Table.ScrollContainer minWidth={phone ? 0 : 850}><Table><Table.Thead><Table.Tr><Table.Th>Container</Table.Th><Table.Th className="vg-wide">Tracking</Table.Th><Table.Th>Status</Table.Th><Table.Th className="vg-wide">Checked</Table.Th><Table.Th>Actions</Table.Th></Table.Tr></Table.Thead><Table.Tbody>
