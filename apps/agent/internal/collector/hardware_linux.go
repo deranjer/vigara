@@ -4,18 +4,20 @@ package collector
 
 import (
 	"context"
-	"github.com/deranjer/vigara/internal/protocol"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/deranjer/vigara/internal/protocol"
 )
 
 func collectHardware(ctx context.Context) *protocol.HardwareInventory {
 	r := emptyHardware()
-	read := func(path string) string { data, _ := os.ReadFile(path); return hardwareText(string(data)) }
+	readRaw := func(path string) string { data, _ := os.ReadFile(path); return string(data) }
+	read := func(path string) string { return hardwareText(readRaw(path)) }
 	system := &protocol.HardwareComponent{Manufacturer: read("/sys/class/dmi/id/sys_vendor"), Model: read("/sys/class/dmi/id/product_name")}
 	if system.Manufacturer != "" || system.Model != "" {
 		r.System = system
@@ -70,6 +72,15 @@ func collectHardware(ctx context.Context) *protocol.HardwareInventory {
 			r.MemoryStatus = "collected"
 		}
 	}
+	readDT := func(property string) string {
+		for _, root := range []string{"/sys/firmware/devicetree/base", "/proc/device-tree"} {
+			if raw := readRaw(filepath.Join(root, property)); raw != "" {
+				return raw
+			}
+		}
+		return ""
+	}
+	applyDeviceTreeHardware(r, readDT)
 	return r
 }
 
