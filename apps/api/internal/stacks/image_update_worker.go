@@ -516,7 +516,7 @@ func (a *API) deployImageChanges(ctx context.Context, id string, settings imageS
 			return err
 		}
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO audit_events(actor_id,actor_name,action,target_kind,target_id,agent_id,outcome,detail) VALUES($1,$2,$3,'stack',$4,$5,'success',$6)`, actorID, actorName, action, id, agent, []byte(fmt.Sprintf(`{"job":"%s"}`, jobID))); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO audit_events(actor_user_id,actor_name,action,target_kind,target_id,agent_id,outcome,detail) VALUES($1,$2,$3,'stack',$4,$5,'success',$6)`, actorID, actorName, action, id, agent, []byte(fmt.Sprintf(`{"job":"%s"}`, jobID))); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
