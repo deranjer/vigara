@@ -63,8 +63,6 @@ type SynologyInventory struct {
 	Serial        string         `json:"serial,omitempty"`
 	DSMVersion    string         `json:"dsmVersion,omitempty"`
 	UpgradeStatus *int           `json:"upgradeStatus,omitempty"`
-	CPUPercent    *int           `json:"cpuPercent,omitempty"`
-	MemoryPercent *int           `json:"memoryPercent,omitempty"`
 	Disks         []SynologyDisk `json:"disks,omitempty"`
 }
 

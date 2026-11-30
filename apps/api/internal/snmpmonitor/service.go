@@ -396,7 +396,9 @@ func (s *Service) collect(ctx context.Context, deviceID, address, version string
 		addError("Synology SNMP poll failed. Check the address, firewall, and SNMP credentials.")
 	}
 	if len(result.Metrics) != 0 {
-		snapshot.Synology = collector.Inventory(ctx, result.Metrics)
+		inventory, utilization := collector.Details(ctx, result.Metrics)
+		snapshot.Synology = inventory
+		result.Metrics = append(result.Metrics, utilization...)
 	}
 	snapshot.Capabilities = result.Capabilities
 	for _, metric := range result.Metrics {

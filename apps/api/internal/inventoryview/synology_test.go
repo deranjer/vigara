@@ -110,7 +110,11 @@ func TestSynologyMonitorInventoryAndHistory(t *testing.T) {
 	recordSuccess(protocol.TelemetrySnapshot{
 		ID: "good-poll", ObservedAt: observed,
 		Synology: &protocol.SynologyInventory{Model: "fixture-model", Disks: []protocol.SynologyDisk{{Index: "0", Type: "SATA"}}},
-		Metrics:  []protocol.TelemetryMetric{{Name: "synology_temperature_celsius", Value: 42, Unit: "Cel", Labels: map[string]string{"nas_target": "192.168.1.23"}}},
+		Metrics: []protocol.TelemetryMetric{
+			{Name: "synology_temperature_celsius", Value: 42, Unit: "Cel", Labels: map[string]string{"nas_target": "192.168.1.23"}},
+			{Name: "cpu_used_percent", Value: 0, Unit: "%"},
+			{Name: "memory_used_percent", Value: 25, Unit: "%"},
+		},
 	})
 	healthy := inventoryDevice()
 	if healthy.Status != "healthy" || healthy.LastSeenAt == nil || !strings.Contains(string(healthy.Latest), "fixture-model") {
@@ -140,14 +144,24 @@ func TestSynologyMonitorInventoryAndHistory(t *testing.T) {
 	if failed.Status != "failed" || failed.LastSeenAt == nil || !failed.LastSeenAt.Equal(*healthy.LastSeenAt) {
 		t.Fatalf("failed poll changed last success or did not set failed status: %+v", failed)
 	}
-	var history History
-	query := "/api/inventory/devices/" + created.ID + "/history?range=1h&metrics=synology_temperature_celsius"
-	if err := json.Unmarshal(request(http.MethodGet, query, "", "", true, http.StatusOK), &history); err != nil || len(history.Series) != 1 {
-		t.Fatalf("poll data missing from history: %+v, %v", history, err)
-	}
-	points := history.Series[0].Points
-	if len(points) != 1 || points[0].Value == nil || *points[0].Value != 42 {
-		t.Fatalf("unexpected NAS history: %+v", points)
+	for _, expected := range []struct {
+		name, unit string
+		value      float64
+	}{
+		{"synology_temperature_celsius", "Cel", 42},
+		{"cpu_used_percent", "%", 0},
+		{"memory_used_percent", "%", 25},
+	} {
+		var history History
+		query := "/api/inventory/devices/" + created.ID + "/history?range=1h&metrics=" + expected.name
+		if err := json.Unmarshal(request(http.MethodGet, query, "", "", true, http.StatusOK), &history); err != nil || len(history.Series) != 1 {
+			t.Fatalf("%s missing from NAS history: %+v, %v", expected.name, history, err)
+		}
+		series := history.Series[0]
+		points := series.Points
+		if series.Unit != expected.unit || len(points) != 1 || points[0].Value == nil || *points[0].Value != expected.value {
+			t.Fatalf("unexpected NAS history for %s: %+v", expected.name, series)
+		}
 	}
 
 	monitorPath := endpoint + "/" + created.ID

@@ -34,31 +34,39 @@ type inventoryReader interface {
 	Get([]string) (*gosnmp.SnmpPacket, error)
 }
 
-// Inventory reads optional model-specific OIDs after the primary health poll.
+// Details reads optional inventory and utilization OIDs after the primary health poll.
 // Missing or unsupported objects leave fields empty and do not affect health.
-func (c *Collector) Inventory(ctx context.Context, metrics []Metric) *protocol.SynologyInventory {
+func (c *Collector) Details(ctx context.Context, metrics []Metric) (*protocol.SynologyInventory, []Metric) {
 	client, ok := c.client.(*goSNMPClient)
 	if !ok {
-		return nil
+		return nil, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	session, err := client.connect(ctx)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	defer session.Conn.Close()
 	stop := context.AfterFunc(ctx, func() { _ = session.Conn.Close() })
 	defer stop()
-	return readInventory(ctx, session, metrics)
+	return readDetails(ctx, session, metrics)
 }
 
-func readInventory(ctx context.Context, session inventoryReader, metrics []Metric) *protocol.SynologyInventory {
+func readDetails(ctx context.Context, session inventoryReader, metrics []Metric) (*protocol.SynologyInventory, []Metric) {
 	values := inventoryValues(session, []string{modelOID, serialOID, dsmVersionOID, upgradeOID, cpuOID, memoryOID})
 	inventory := protocol.SynologyInventory{
 		Model: inventoryText(values[modelOID]), Serial: inventoryText(values[serialOID]), DSMVersion: inventoryText(values[dsmVersionOID]),
 		UpgradeStatus: inventoryInteger(values[upgradeOID], 1, 5),
-		CPUPercent:    inventoryInteger(values[cpuOID], 0, 100), MemoryPercent: inventoryInteger(values[memoryOID], 0, 100),
+	}
+	var utilization []Metric
+	for _, spec := range []struct{ oid, name string }{
+		{cpuOID, "cpu_used_percent"},
+		{memoryOID, "memory_used_percent"},
+	} {
+		if value := inventoryInteger(values[spec.oid], 0, 100); value != nil {
+			utilization = append(utilization, Metric{Name: spec.name, Value: float64(*value), Unit: "%"})
+		}
 	}
 	positions := map[string]string{}
 	// Disk status/temperature normally identify the rows without walking every column.
@@ -106,10 +114,10 @@ func readInventory(ctx context.Context, session inventoryReader, metrics []Metri
 		}
 	}
 	if inventory.Model == "" && inventory.Serial == "" && inventory.DSMVersion == "" && inventory.UpgradeStatus == nil &&
-		inventory.CPUPercent == nil && inventory.MemoryPercent == nil && len(inventory.Disks) == 0 {
-		return nil
+		len(inventory.Disks) == 0 {
+		return nil, utilization
 	}
-	return &inventory
+	return &inventory, utilization
 }
 
 func validDiskIndex(index string) bool {

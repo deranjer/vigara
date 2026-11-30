@@ -43,21 +43,30 @@ func TestInventoryJoinsColumnsByOIDIndex(t *testing.T) {
 		diskSerialOID + ".4": {Type: gosnmp.Integer, Value: 12345},
 		diskTypeOID + ".10":  {Type: gosnmp.OctetString, Value: []byte("HDD")},
 	}
-	inv := readInventory(context.Background(), fixture, []Metric{
+	inv, utilization := readDetails(context.Background(), fixture, []Metric{
 		{Labels: map[string]string{"disk_index": "10"}},
 		{Labels: map[string]string{"disk_index": "4"}},
 	})
 	if inv == nil || inv.Model != "DS-fixture" || inv.Serial != "NAS-FIXTURE" || inv.DSMVersion != "DSM 7.4" ||
-		inv.CPUPercent == nil || *inv.CPUPercent != 0 || inv.MemoryPercent == nil || *inv.MemoryPercent != 25 ||
 		inv.UpgradeStatus == nil || *inv.UpgradeStatus != 2 {
 		t.Fatalf("unexpected system inventory: %+v", inv)
+	}
+	if len(utilization) != 2 || utilization[0].Name != "cpu_used_percent" || utilization[0].Value != 0 ||
+		utilization[1].Name != "memory_used_percent" || utilization[1].Value != 25 ||
+		utilization[0].Unit != "%" || utilization[1].Unit != "%" {
+		t.Fatalf("unexpected utilization metrics: %+v", utilization)
 	}
 	if len(inv.Disks) != 3 || inv.Disks[0].Index != "0" || inv.Disks[0].Type != "SATA" || inv.Disks[0].Serial != "" ||
 		inv.Disks[1].Index != "4" || inv.Disks[1].ID != "M.2 Drive 1" || inv.Disks[1].Type != "SSD" || inv.Disks[1].Serial != "12345" ||
 		inv.Disks[2].Index != "10" || inv.Disks[2].Type != "HDD" {
 		t.Fatalf("unexpected disk inventory: %+v", inv.Disks)
 	}
-	if got := readInventory(context.Background(), inventoryFixture{}, nil); got != nil {
-		t.Fatalf("unsupported fields produced inventory: %+v", got)
+	for _, absent := range []inventoryFixture{
+		{},
+		{cpuOID: {Type: gosnmp.Integer, Value: -1}, memoryOID: {Type: gosnmp.Integer, Value: 101}},
+	} {
+		if got, metrics := readDetails(context.Background(), absent, nil); got != nil || len(metrics) != 0 {
+			t.Fatalf("unsupported fields produced inventory=%+v metrics=%+v", got, metrics)
+		}
 	}
 }

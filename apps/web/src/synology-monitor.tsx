@@ -115,6 +115,8 @@ const diskDeployment: Record<number, string> = {
 export function SynologyOverview({ device }: { device: Device }) {
   const samples = device.latest?.metrics ?? []
   const inventory = device.latest?.synology
+  const cpu = samples.find((metric) => metric.name === 'cpu_used_percent')?.value ?? inventory?.cpuPercent
+  const memory = samples.find((metric) => metric.name === 'memory_used_percent')?.value ?? inventory?.memoryPercent
   const system = samples.find((metric) => metric.name === 'synology_system_status')?.value
   const temperature = samples.find((metric) => metric.name === 'synology_temperature_celsius')?.value
   const disks = new Map<string, { id?: string; model?: string; type?: string; serial?: string; osName?: string; status?: number; temperature?: number }>()
@@ -144,8 +146,8 @@ export function SynologyOverview({ device }: { device: Device }) {
         <Group gap="xl">
           <div><Text size="sm" c="dimmed">System partition</Text><Text>{system === 1 ? 'Normal' : system === 2 ? 'Failed' : '—'}</Text></div>
           <div><Text size="sm" c="dimmed">NAS temperature</Text><Text>{temperature === undefined ? '—' : temperature + ' °C'}</Text></div>
-          {inventory?.cpuPercent !== undefined && <div><Text size="sm" c="dimmed">CPU utilization</Text><Text>{inventory.cpuPercent}%</Text></div>}
-          {inventory?.memoryPercent !== undefined && <div><Text size="sm" c="dimmed">Memory utilization</Text><Text>{inventory.memoryPercent}%</Text></div>}
+          {cpu !== undefined && <div><Text size="sm" c="dimmed">CPU utilization</Text><Text>{cpu}%</Text></div>}
+          {memory !== undefined && <div><Text size="sm" c="dimmed">Memory utilization</Text><Text>{memory}%</Text></div>}
         </Group>
       </Stack>
     </Panel>
