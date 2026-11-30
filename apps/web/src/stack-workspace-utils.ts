@@ -5,6 +5,18 @@ import type { StatusTone } from './status'
 export type Revision = { commit: string; message: string; at: string }
 export type Deployment = { id: string; commit: string; digest: string; status: string; stage: string; message: string; createdAt: string }
 export type ActivityItem = { kind: 'revision'; at: string; revision: Revision } | { kind: 'deployment'; at: string; deployment: Deployment }
+export type FileVersion = 'deployed' | 'saved' | 'draft'
+
+export function stackFileView(version: FileVersion, versions: Record<FileVersion, StackFiles>, path: string | null, changes: ReadonlyMap<string, string>) {
+  const files = versions[version]
+  if (version === 'draft' && path !== null && changes.get(path) === 'Removed') {
+    const source: FileVersion = Object.hasOwn(versions.deployed, path) ? 'deployed' : 'saved'
+    return { files, path, content: versions[source][path], source, removed: true }
+  }
+  const selected = path !== null && Object.hasOwn(files, path) ? path
+    : Object.hasOwn(files, 'compose.yaml') ? 'compose.yaml' : Object.keys(files).sort()[0] ?? null
+  return { files, path: selected, content: selected === null ? undefined : files[selected], source: version, removed: false }
+}
 
 /** Paths that differ between the saved revision and the editor, for the file list's dots. */
 export function changedPaths(saved: StackFiles, draft: StackFiles): Map<string, 'Added' | 'Removed' | 'Changed'> {

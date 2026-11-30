@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { Alert, Button, Checkbox, Code, Group, Menu, Modal, Stack, Tabs, Text, TextInput, Title } from '@mantine/core'
+import { Alert, Button, Checkbox, Code, Group, Menu, Modal, SegmentedControl, Stack, Tabs, Text, TextInput, Title } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
 import { IconArrowLeft, IconBox, IconDots, IconLock, IconRefresh, IconRocket } from '@tabler/icons-react'
 import { StackUpdatePolicy } from './image-updates'
@@ -9,6 +9,7 @@ import { isComposeFile } from './compose-editor-utils'
 import { SecretEditor } from './secret-editor'
 import { runStackActions } from './stack-actions'
 import { StackDiff } from './stack-diff'
+import { isEncryptedEnvironmentFile } from './stack-environment-utils'
 import { StackImageTags } from './stack-image-tags'
 import { setServiceImage } from './stack-image-utils'
 import { StackList } from './stack-list'
@@ -16,7 +17,7 @@ import { isReverseProxy, stackActionBlocker, stackActionTargets, stackRuntimeBad
 import { StackLoading } from './stack-loading'
 import { useStackRuntime } from './stack-runtime'
 import { ActivityTimeline, DeployFailureHelp, DraftBar, FileList, ReviewSheet, ServicesRail, type PlanView } from './stack-workspace'
-import { changedPaths, deploymentTitle, draftSummary, firstReviewStep, requiredHostPaths, type Deployment, type Revision, type ReviewStep } from './stack-workspace-utils'
+import { changedPaths, deploymentTitle, draftSummary, firstReviewStep, requiredHostPaths, stackFileView, type Deployment, type FileVersion, type Revision, type ReviewStep } from './stack-workspace-utils'
 import { StatusText } from './status'
 import { Panel } from './ui'
 
@@ -27,6 +28,10 @@ type Snapshot = { id: string; commit: string; files: Files }
 type Draft = { digest?: string; base: string; files: Files | null; version: number }
 type Detail = { projectName: string; snapshot: Snapshot; draft: Draft; branch: string; assigned: boolean; agentId: string; digest: string }
 type Plan = PlanView & { token: string }
+const fileVersionLabels = { deployed: 'Deployed', saved: 'Saved Git', draft: 'Draft' }
+const emptyFiles: Files = {}
+const noFileChanges = new Map<string, string>()
+const noop = () => {}
 
 async function request<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
   const response = await fetch(url, { method, credentials: 'same-origin', headers: body === undefined ? undefined : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
@@ -37,6 +42,43 @@ const equal = (a: Files, b: Files) => JSON.stringify(Object.entries(a).sort()) =
 const short = (commit: string) => commit ? commit.slice(0, 8) : 'Not saved'
 const base = (id: string) => `/api/stacks/${encodeURIComponent(id)}`
 
+function useDeployedSnapshot(id: string, target: string | undefined, deploymentId: string | undefined) {
+  const [result, setResult] = useState<{ key: string; snapshot?: Snapshot | null; error?: string }>()
+  const [attempt, setAttempt] = useState(0)
+  const key = JSON.stringify([id, target, deploymentId, attempt])
+  useEffect(() => {
+    if (target === undefined) return
+    let active = true
+    void request<Snapshot | null>(`${base(id)}/deployed-snapshot`).then((snapshot) => {
+      if (active) setResult({ key, snapshot })
+    }).catch((cause: Error) => { if (active) setResult({ key, error: cause.message }) })
+    return () => { active = false }
+  }, [id, key, target])
+  return { ...(result?.key === key ? result : undefined), retry: () => setAttempt((count) => count + 1) }
+}
+
+function DeploymentLoadError({ error, retry }: { error: string; retry: () => void }) {
+  return <Alert color="red" title="Could not load the deployed version">
+    <Text size="sm">{error}</Text>
+    <Button mt="xs" size="xs" variant="default" onClick={retry}>Retry</Button>
+  </Alert>
+}
+
+function DraftChanges({ id, saved, files, deployment }: { id: string; saved: Snapshot; files: Files; deployment: ReturnType<typeof useDeployedSnapshot> }) {
+  const { snapshot: deployed, error, retry } = deployment
+  const fallback = <StackDiff stackId={id} saved={saved.files} draft={files} revision={saved.commit.slice(0, 8)} baseline={saved.commit ? 'Saved Git version' : 'Empty stack'} />
+  if (error) return <Stack>
+    <DeploymentLoadError error={error} retry={retry} />
+    {fallback}
+  </Stack>
+  if (deployed === undefined) return <Stack><Text size="sm" c="dimmed">Loading the deployed version…</Text><StackLoading editor /></Stack>
+  if (!deployed) return <Stack>
+    <Alert color="gray">Vigara has no successful deployment recorded for this stack on its assigned device.</Alert>
+    {fallback}
+  </Stack>
+  return <StackDiff stackId={id} saved={deployed.files} draft={files} revision={deployed.commit.slice(0, 8)} baseline="Last successful deployment" />
+}
+
 function starter(id: string, projectName: string): Files {
   return {
     'vigara-stack.yaml': `apiVersion: vigara.io/v1\nkind: Stack\nstackId: ${id}\ndisplayName: ${id}\nprojectName: ${projectName}\ncompose:\n  files:\n    - compose.yaml\n  projectDirectory: .\n  interpolationFiles: []\nconfigurationRevisionPolicy: sha256-git-tree-and-placement-inputs-v1\n`,
@@ -46,8 +88,8 @@ function starter(id: string, projectName: string): Files {
 
 export function Stacks({ route, role, onNavigate }: { route: Route; role: string; onNavigate: (route: Route) => void }) {
  if (role !== 'admin') return <Alert title="Stack access requires an administrator">Sign in as an administrator to manage Compose stacks.</Alert>
- if (route.id) return <StackEditor key={route.id} id={route.id} projectName={route.id} role={role} onNavigate={onNavigate} onBack={() => onNavigate(routeOf('stacks'))} pullOnOpen={route.sub === 'pull'} />
- return <StackList role={role} onOpen={(id) => onNavigate(routeOf('stacks', id))} onPull={(id) => onNavigate(routeOf('stacks', id, 'pull'))} />
+ if (route.id) return <StackEditor key={route.id} id={route.id} projectName={route.id} role={role} onNavigate={onNavigate} onBack={() => onNavigate(routeOf('stacks'))} pullOnOpen={route.sub === 'pull'} draftOnOpen={route.sub === 'draft'} />
+ return <StackList role={role} onOpen={(id) => onNavigate(routeOf('stacks', id))} onDraft={(id) => onNavigate(routeOf('stacks', id, 'draft'))} onPull={(id) => onNavigate(routeOf('stacks', id, 'pull'))} />
 }
 
 function readCollapsed() { try { return localStorage.getItem('vigara.stack.rail') === 'collapsed' } catch { return false } }
@@ -56,12 +98,13 @@ function readCollapsed() { try { return localStorage.getItem('vigara.stack.rail'
  * A stack as a workspace: files, the editor and live services side by side, one bar for the draft,
  * and one Review & deploy sheet. Phones get a read-only view that can still deploy, pull and restart.
  */
-function StackEditor({ id, projectName, onBack, role, onNavigate, pullOnOpen }: { id: string; projectName: string; onBack: () => void; role: string; onNavigate: (route: Route) => void; pullOnOpen?: boolean }) {
+function StackEditor({ id, projectName, onBack, role, onNavigate, pullOnOpen, draftOnOpen }: { id: string; projectName: string; onBack: () => void; role: string; onNavigate: (route: Route) => void; pullOnOpen?: boolean; draftOnOpen?: boolean }) {
   const [detail, setDetail] = useState<Detail | null>(null)
   const [files, setFiles] = useState<Files>({})
   const [draft, setDraft] = useState<Draft>({ base: '', files: null, version: 0 })
   const [file, setFile] = useState<string | null>('compose.yaml')
-  const [tab, setTab] = useState<string | null>('files')
+  const [tab, setTab] = useState<string | null>(draftOnOpen ? 'changes' : 'files')
+  const [fileVersion, setFileVersion] = useState<FileVersion | null>(null)
   const [history, setHistory] = useState<Revision[]>([])
   const [historyLoading, setHistoryLoading] = useState(false)
   const [jobs, setJobs] = useState<Deployment[]>([])
@@ -93,11 +136,14 @@ function StackEditor({ id, projectName, onBack, role, onNavigate, pullOnOpen }: 
   const dirty = detail ? !equal(files, detail.snapshot.files) : false
   const unpersisted = draft.files ? !equal(files, draft.files) : dirty
   const runtime = useStackRuntime(id, jobs[0] ? `${jobs[0].id}:${jobs[0].status}` : '')
+  const deployed = jobs.find((job) => job.status === 'succeeded')
+  const deployment = useDeployedSnapshot(id, detail ? `${detail.agentId}:${detail.projectName}` : undefined, deployed?.id)
 
   async function load(initial: boolean) {
     const value = await request<Detail>(base(id))
     if (initial) {
       setDetail(value); setDraft(value.draft); setRemote(null)
+      setTab((current) => current === 'changes' ? 'files' : current)
       const next = value.draft.files ?? (Object.keys(value.snapshot.files).length ? value.snapshot.files : starter(id, value.projectName || projectName))
       setFiles(next); setFile(next['compose.yaml'] !== undefined ? 'compose.yaml' : Object.keys(next)[0] ?? null)
     } else {
@@ -191,11 +237,19 @@ function StackEditor({ id, projectName, onBack, role, onNavigate, pullOnOpen }: 
   if (loading) return <StackLoading />
   if (!detail) return <Stack><Alert color="red">{error}</Alert><Button variant="default" onClick={onBack}>All stacks</Button></Stack>
   const activeJob = jobs.find((job) => ['queued', 'running', 'unknown'].includes(job.status))
-  const deployed = jobs.find((job) => job.status === 'succeeded')
   const deployJob = deployCommit ? jobs.find((job) => job.commit === deployCommit) ?? null : null
-  const selectedContent = file ? files[file] ?? '' : ''
-  const encrypted = file?.endsWith('.sops') ?? false
   const changes = changedPaths(detail.snapshot.files, files)
+  const hasDraft = dirty || draft.files !== null || !detail.snapshot.commit
+  const activeTab = tab === 'changes' && !hasDraft ? 'files' : tab
+  const deploymentUnavailable = deployment.snapshot === null || !!deployment.error
+  const activeVersion = fileVersion ?? (deploymentUnavailable ? (detail.snapshot.commit ? 'saved' : 'draft') : 'deployed')
+  const { files: visibleFiles, path: selectedFile, content: selectedContent, source: sourceVersion, removed } = stackFileView(activeVersion, {
+    deployed: deployment.snapshot?.files ?? emptyFiles, saved: detail.snapshot.files, draft: files,
+  }, file, changes)
+  const sourceSnapshot = sourceVersion === 'deployed' ? deployment.snapshot : detail.snapshot
+  const editable = activeVersion === 'draft' && !removed
+  const encrypted = selectedFile !== null && isEncryptedEnvironmentFile(selectedFile)
+  const previousVersion = sourceVersion === 'deployed' ? 'last deployed' : 'saved Git'
   const live = runtime.data
   const stackName = live?.stack.name || id
   const deviceName = live?.stack.deviceName || live?.hosts.find((host) => host.agentId === detail.agentId)?.name || (detail.agentId ? 'Unknown device' : 'No device')
@@ -247,11 +301,15 @@ function StackEditor({ id, projectName, onBack, role, onNavigate, pullOnOpen }: 
     {!detail.assigned && <Alert mb="sm" color="yellow">Assign this stack to a device under Profiles and assignments on the Stacks page before committing or deploying.</Alert>}
     {remote && <Alert mb="sm" title="Compare the fetched version"><Text size="sm">Fetched {short(remote.commit)}. Compare it with your draft under Activity. Keeping your draft against this version may overwrite changes, so resolve differences before committing.</Text><Button mt="sm" size="xs" variant="light" disabled={busy} onClick={() => { setDetail({ ...detail, snapshot: remote }); setDraft({ ...draft, base: remote.commit }); setRemote(null); setNotice('Your draft now uses the fetched version as its base. Review your edits before committing.') }}>Use fetched version as draft base</Button></Alert>}
 
-    {dirty ? <DraftBar tone="warn" actions={<>
+    {hasDraft ? <DraftBar tone="warn" actions={<>
+      <Button size="xs" variant="light" color="orange" onClick={() => {
+        if (activeTab === 'changes') { setFileVersion('draft'); setTab('files') }
+        else setTab('changes')
+      }}>{activeTab === 'changes' ? 'Open draft files' : 'View draft changes'}</Button>
       <Button size="xs" variant="subtle" color="gray" disabled={busy} onClick={() => setDiscarding(true)}>Discard</Button>
       {unpersisted && !phone && <Button size="xs" variant="default" disabled={busy} onClick={() => void action(async () => { await persistDraft(); setNotice('Draft stored in Vigara. Git and running services are unchanged.') })}>Store draft</Button>}
       <Button size="xs" leftSection={<IconRocket size={14} />} disabled={busy || !detail.assigned} onClick={openReview}>Review &amp; deploy</Button>
-    </>}><b>Draft</b> · {draftSummary(changes)} · {unpersisted ? 'not stored yet' : 'stored in Vigara'}</DraftBar>
+    </>}><b>Draft</b> · {changes.size ? `${draftSummary(changes)} vs. saved Git` : 'Matches saved Git version'} · {unpersisted ? 'not stored yet' : 'stored in Vigara'}</DraftBar>
       : activeJob ? <DraftBar tone={activeJob.status === 'unknown' ? 'warn' : 'info'} actions={activeJob.status === 'unknown'
         ? <Button size="xs" variant="default" onClick={openActivity}>Check in Activity</Button>
         : <Button size="xs" variant="default" onClick={() => { setDeployCommit(activeJob.commit); setReview('deploy') }}>Show progress</Button>}>
@@ -262,19 +320,37 @@ function StackEditor({ id, projectName, onBack, role, onNavigate, pullOnOpen }: 
         Revision <span className="vg-mono">{detail.snapshot.commit.slice(0, 7)}</span> is committed but not deployed</DraftBar>
       : null}
 
-    <Tabs value={tab} onChange={(value) => { if (value === 'activity') openActivity(); else setTab(value) }} mt="xs" keepMounted={false} className="vg-page-tabs">
-      <Tabs.List><Tabs.Tab value="files">Files</Tabs.Tab><Tabs.Tab value="environment" rightSection={<IconLock size={12} aria-hidden="true" />}>Environment</Tabs.Tab><Tabs.Tab value="activity">Activity</Tabs.Tab><Tabs.Tab value="settings">Settings</Tabs.Tab></Tabs.List>
+    <Tabs value={activeTab} onChange={(value) => { if (value === 'activity') openActivity(); else setTab(value) }} mt="xs" keepMounted={false} className="vg-page-tabs">
+      <Tabs.List><Tabs.Tab value="files">Files</Tabs.Tab>{hasDraft && <Tabs.Tab value="changes">Draft changes</Tabs.Tab>}<Tabs.Tab value="environment" rightSection={<IconLock size={12} aria-hidden="true" />}>Environment</Tabs.Tab><Tabs.Tab value="activity">Activity</Tabs.Tab><Tabs.Tab value="settings">Settings</Tabs.Tab></Tabs.List>
+      {hasDraft && <Tabs.Panel value="changes" pt="md">
+        <DraftChanges id={id} saved={detail.snapshot} files={files} deployment={deployment} />
+      </Tabs.Panel>}
       <Tabs.Panel value="files" pt="md">
-        {phone && <Text size="xs" c="dimmed" mb="xs">Files are read-only on a phone. Deploy, pull and restart still work.</Text>}
+        <Group gap="sm" mb="md">
+          <SegmentedControl size="xs" aria-label="File version" value={activeVersion} onChange={(value) => setFileVersion(value as FileVersion)} data={[
+            { value: 'deployed', label: 'Deployed' },
+            { value: 'saved', label: 'Saved Git', disabled: !detail.snapshot.commit },
+            { value: 'draft', label: 'Draft' },
+          ]} />
+          {activeVersion !== 'draft' && sourceSnapshot?.commit && <Text size="xs" c="dimmed">Revision <Code>{short(sourceSnapshot.commit)}</Code> · Read-only</Text>}
+          {activeVersion === 'saved' && deployment.snapshot === null && <Text size="xs" c="dimmed">No deployment recorded</Text>}
+          {activeVersion === 'draft' && phone && <Text size="xs" c="dimmed">Read-only on a phone</Text>}
+        </Group>
         <div className="vg-ws" data-rail={railCollapsed ? 'collapsed' : undefined}>
-          <FileList files={files} changes={changes} selected={file} readOnly={phone || busy} onSelect={setFile}
+          <FileList files={visibleFiles} changes={activeVersion === 'draft' ? changes : noFileChanges} selected={selectedFile} readOnly={activeVersion !== 'draft' || phone || busy} onSelect={setFile}
             onAdd={(path) => { setFiles({ ...files, [path]: '' }); setFile(path) }}
-            onRemove={(path) => { const next = { ...files }; delete next[path]; setFiles(next); setFile(next['compose.yaml'] !== undefined ? 'compose.yaml' : Object.keys(next)[0] ?? null) }} />
+            onRemove={(path) => { const next = { ...files }; delete next[path]; setFiles(next); setFile(path) }} />
           <div className="vg-ws-editor">
-            {encrypted ? <Alert>Encrypted environment files keep their values hidden. Use the Environment tab to replace their contents.</Alert> : file && files[file] !== undefined ? <Suspense fallback={<StackLoading editor />}>
-              <ComposeEditor stackId={id} path={file} value={selectedContent} original={(remote ?? detail.snapshot).files[file] ?? ''} compare={false} composeFile={isComposeFile(file, files['vigara-stack.yaml'] ?? '')} disabled={busy || phone} onChange={(value) => setFiles((current) => ({ ...current, [file]: value }))} onSave={() => { if (!busy && dirty && detail.assigned) openReview() }} />
-            </Suspense> : <Text c="dimmed" size="sm">Choose a file.</Text>}
-            <Text size="xs" c="dimmed" mt="xs">Keep passwords and tokens in the Environment tab, where they are encrypted. YAML is kept as written. Removing a file changes Git; files already on the device stay in place.</Text>
+            {removed && <Alert color="gray" mb={encrypted ? 0 : 'sm'}>Removed in this draft. {encrypted ? `The ${previousVersion} copy is encrypted and its contents are hidden.` : `Showing the ${previousVersion} copy.`}</Alert>}
+            {activeVersion === 'deployed' && deployment.error ? <DeploymentLoadError error={deployment.error} retry={deployment.retry} />
+              : activeVersion === 'deployed' && deployment.snapshot === undefined ? <StackLoading editor />
+              : activeVersion === 'deployed' && deployment.snapshot === null ? <Alert color="gray">Vigara has no successful deployment recorded for this stack on its assigned device.</Alert>
+              : encrypted ? !removed && <Alert>Encrypted environment file contents are hidden. Use the Environment tab to manage draft values.</Alert>
+              : selectedFile && selectedContent !== undefined ? <Suspense fallback={<StackLoading editor />}>
+                <ComposeEditor stackId={id} path={selectedFile} value={selectedContent} original="" compare={false} review={!editable} sourceLabel={editable ? 'Your draft' : fileVersionLabels[sourceVersion]} composeFile={editable && isComposeFile(selectedFile, files['vigara-stack.yaml'] ?? '')} disabled={!editable || busy || phone}
+                  onChange={editable ? (value) => setFiles((current) => ({ ...current, [selectedFile]: value })) : noop} onSave={editable ? () => { if (!busy && dirty && detail.assigned) openReview() } : noop} />
+              </Suspense> : <Text c="dimmed" size="sm">No files in this version.</Text>}
+            {editable && <Text size="xs" c="dimmed" mt="xs">Keep passwords and tokens in the Environment tab, where they are encrypted. YAML is kept as written.</Text>}
           </div>
           <ServicesRail runtime={runtime} jobs={jobs} collapsed={railCollapsed && !phone} onCollapse={(value) => { setRailCollapsed(value); try { localStorage.setItem('vigara.stack.rail', value ? 'collapsed' : 'open') } catch { /* optional */ } }} onActivity={openActivity}
             onNavigate={(route) => { if (unpersisted) { void action(async () => { await persistDraft(); onNavigate(route) }) } else onNavigate(route) }} />
@@ -284,8 +360,8 @@ function StackEditor({ id, projectName, onBack, role, onNavigate, pullOnOpen }: 
       <Tabs.Panel value="activity" pt="md">
         <ActivityTimeline history={history} jobs={jobs} loading={historyLoading} busy={busy || phone}
           failure={lastFailed ? { jobId: lastFailed.id, node: <DeployFailureHelp job={lastFailed} hostPaths={hostPaths} projectName={detail.projectName || projectName} onContainers={goContainers} /> } : undefined}
-          draftPanel={(dirty || remote) ? <Panel title={remote ? 'Fetched version ↔ your editor' : 'Unsaved draft'}><StackDiff stackId={id} saved={(remote ?? detail.snapshot).files} draft={files} revision={(remote ?? detail.snapshot).commit.slice(0, 8)} /></Panel> : null}
-          onRestore={(commit) => void action(async () => { const value = await request<Detail>(`${base(id)}?commit=${commit}`); setFiles(value.snapshot.files); setPlan(null); setTab('files'); setNotice(`Loaded revision ${short(commit)} into your draft. Commit it before deploying.`) })}
+          draftPanel={remote ? <Panel title="Fetched version"><StackDiff stackId={id} saved={remote.files} draft={files} revision={remote.commit.slice(0, 8)} baseline="Fetched Git version" /></Panel> : null}
+          onRestore={(commit) => void action(async () => { const value = await request<Detail>(`${base(id)}?commit=${commit}`); setFiles(value.snapshot.files); setPlan(null); setFileVersion('draft'); setTab('files'); setNotice(`Loaded revision ${short(commit)} into your draft. Commit it before deploying.`) })}
           onReconcile={(job) => void action(async () => { const value = await request<{ message: string }>(`${base(id)}/deployments/${job}/reconcile`, 'POST', {}); setNotice(value.message) })} />
       </Tabs.Panel>
       <Tabs.Panel value="settings" pt="md"><Stack gap="md">

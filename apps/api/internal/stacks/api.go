@@ -135,6 +135,7 @@ func Register(mux *http.ServeMux, c Config) *API {
 	mux.HandleFunc("POST /api/stacks/{id}/image-tags", a.imageTags)
 	mux.HandleFunc("POST /api/stacks/{id}/deploy", a.deploy)
 	mux.HandleFunc("GET /api/stacks/{id}/deployments", a.deployments)
+	mux.HandleFunc("GET /api/stacks/{id}/deployed-snapshot", a.deployedSnapshot)
 	mux.HandleFunc("POST /api/stacks/{id}/deployments/{job}/reconcile", a.reconcile)
 	return a
 }
@@ -771,6 +772,34 @@ func (a *API) deploy(w http.ResponseWriter, r *http.Request) {
 	a.record(ctx, u, s.ID, "deploy", audit.OutcomeSuccess, map[string]any{"job": id, "commit": s.Commit})
 	respond(w, 202, map[string]string{"id": id, "status": "queued"})
 }
+func (a *API) deployedSnapshot(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.authorize(w, r, false); !ok {
+		return
+	}
+	ctx := r.Context()
+	id := r.PathValue("id")
+	binding, assigned := a.lookupTarget(ctx, id)
+	if !assigned {
+		respond(w, 200, nil)
+		return
+	}
+	// Read the source captured at deploy time, even if Git has since moved ahead.
+	var snapshot stack.Snapshot
+	err := a.Pool.QueryRow(ctx, `SELECT snapshot FROM stack_deployments
+		WHERE stack_id=$1 AND agent_id=$2 AND project_name=$3 AND status='succeeded'
+		ORDER BY created_at DESC, id DESC LIMIT 1`, id, binding.AgentID, binding.ProjectName).Scan(&snapshot)
+	if errors.Is(err, pgx.ErrNoRows) {
+		respond(w, 200, nil)
+		return
+	}
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	snapshot.Placement = nil
+	respond(w, 200, snapshot)
+}
+
 func (a *API) deployments(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.authorize(w, r, false); !ok {
 		return
