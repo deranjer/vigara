@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Button, Card, Checkbox, Group, Loader, LoadingOverlay, SegmentedControl, Select, Stack, Text, TextInput } from '@mantine/core'
+import { Alert, Button, Card, Checkbox, Group, Loader, LoadingOverlay, MultiSelect, SegmentedControl, Select, Stack, Text, TextInput } from '@mantine/core'
 import { LineChart } from '@mantine/charts'
+import { IconBellPlus } from '@tabler/icons-react'
 import { ReferenceArea } from 'recharts'
 import { DeviceMonitoring } from './device-monitoring'
 import { getJson, type Device } from './device-types'
-import { chartRows, formatMetric, type MetricSeries, type RateUnit } from './metric-utils'
+import { MetricAlert, type MetricTarget } from './metric-alert'
+import { isolatedMetricDot } from './metric-chart-dots'
+import { chartRows, formatMetric, metricSource, unitLabel, type MetricSeries, type RateUnit } from './metric-utils'
+import { labelKey } from './monitoring-utils'
 import { Panel } from './ui'
 
 type Point = { at: string; value: number | null; min?: number; max?: number; samples: number; resolutionSeconds?: number }
@@ -31,6 +35,8 @@ const toLocalInput = (value: Date) => new Date(value.getTime() - value.getTimezo
 export function DeviceMetrics({ device }: { device: Device }) {
   const [range, setRange] = useState('24h')
   const [rateUnit, setRateUnit] = useState<RateUnit>('MB/s')
+  const [target, setTarget] = useState<MetricTarget | null>(null)
+  const [saved, setSaved] = useState(false)
   return <Stack gap="lg">
     <Group justify="space-between" align="center" className="vg-toolbar">
       <Text size="sm" c="dimmed">Latest values observed {device.telemetryObservedAt ? new Date(device.telemetryObservedAt).toLocaleString() : '— time not reported'}</Text>
@@ -40,13 +46,28 @@ export function DeviceMetrics({ device }: { device: Device }) {
       </Group>
     </Group>
     {!!device.collectionErrors?.length && <Alert color="red" title="Collection errors">{device.collectionErrors.map((item, index) => <Text key={`${item.capability}-${index}`} size="sm">{item.capability}: {item.message}</Text>)}</Alert>}
-    <DeviceMonitoring key={device.id} device={device} range={range} rateUnit={rateUnit} />
-    <HistoryExplorer key={`history-${device.id}`} deviceId={device.id} range={range} rateUnit={rateUnit} />
+    {saved && <Alert color="green" withCloseButton onClose={() => setSaved(false)}>Metric alert created. You can manage it under Alerts → Rules.</Alert>}
+    <DeviceMonitoring key={device.id} device={device} range={range} rateUnit={rateUnit} onCreateAlert={(metric) => { setSaved(false); setTarget(metric) }} />
+    <HistoryExplorer key={`history-${device.id}`} device={device} range={range} rateUnit={rateUnit} />
+    {target && <MetricAlert device={device} metric={target} onClose={() => setTarget(null)} onSaved={() => { setTarget(null); setSaved(true) }} />}
+  </Stack>
+}
+
+export function AlertMetricExplorer({ device, onAlertSaved }: { device: Device; onAlertSaved: () => void }) {
+  const [range, setRange] = useState('24h')
+  const [rateUnit, setRateUnit] = useState<RateUnit>('MB/s')
+  return <Stack>
+    <Group justify="space-between">
+      <SegmentedControl aria-label="Time range" size="xs" value={range} onChange={setRange} data={metricRanges} />
+      <Select aria-label="Network rate units" size="xs" w={96} value={rateUnit} onChange={(value) => { if (value) setRateUnit(value as RateUnit) }} data={rateUnits} allowDeselect={false} />
+    </Group>
+    <HistoryExplorer device={device} range={range} rateUnit={rateUnit} onAlertSaved={onAlertSaved} />
   </Stack>
 }
 
 /** Overlay up to five metrics over the range, or over a custom interval chosen by dragging across the chart. */
-function HistoryExplorer({ deviceId, range, rateUnit }: { deviceId: string; range: string; rateUnit: RateUnit }) {
+function HistoryExplorer({ device, range, rateUnit, onAlertSaved }: { device: Device; range: string; rateUnit: RateUnit; onAlertSaved?: () => void }) {
+  const deviceId = device.id
   const [history, setHistory] = useState<History | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -58,22 +79,44 @@ function HistoryExplorer({ deviceId, range, rateUnit }: { deviceId: string; rang
   const [customEnd, setCustomEnd] = useState('')
   const [customError, setCustomError] = useState('')
   const [retry, setRetry] = useState(0)
+  const [source, setSource] = useState('All sources')
+  const [focus, setFocus] = useState<MetricTarget | null>(null)
+  const [catalog, setCatalog] = useState<Series[]>([])
+  const [catalogError, setCatalogError] = useState('')
+  const [target, setTarget] = useState<MetricTarget | null>(null)
+  const [saved, setSaved] = useState(false)
   const initialMetric = useRef(true)
 
   // A new range from the toolbar replaces any zoomed interval.
   useEffect(() => { setZoom(null); setCustomError('') }, [range])
   useEffect(() => {
-    let active = true
+    const controller = new AbortController()
     setLoading(true); setError('')
     const query = new URLSearchParams()
     if (zoom) { query.set('start', zoom.start); query.set('end', zoom.end) } else query.set('range', range)
-    metricNames.slice(0, 5).forEach((name) => query.append('metrics', name))
-    void getJson<History>(`/api/inventory/devices/${encodeURIComponent(deviceId)}/history?${query}`)
-      .then((data) => { if (!active) return; setHistory(data); if (initialMetric.current && data.metrics.length) { initialMetric.current = false; setMetricNames([data.metrics.includes('cpu_used_percent') ? 'cpu_used_percent' : data.metrics[0]!]) } })
-      .catch((cause: unknown) => { if (active) setError(cause instanceof Error ? cause.message : 'Could not load metric history.') })
-      .finally(() => { if (active) setLoading(false) })
-    return () => { active = false }
-  }, [deviceId, range, metricNames, zoom, retry])
+    if (focus) {
+      query.set('metric', focus.name)
+      query.set('labels', JSON.stringify(focus.labels ?? {}))
+    } else {
+      metricNames.forEach((name) => query.append('metrics', name))
+    }
+    void getJson<History>(`/api/inventory/devices/${encodeURIComponent(deviceId)}/history?${query}`, controller.signal)
+      .then((data) => { if (controller.signal.aborted) return; setHistory(data); if (initialMetric.current && data.metrics.length) { initialMetric.current = false; setMetricNames([data.metrics.includes('cpu_used_percent') ? 'cpu_used_percent' : data.metrics[0]!]) } })
+      .catch((cause: unknown) => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Could not load metric history.') })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false) })
+    return () => controller.abort()
+  }, [deviceId, range, metricNames, focus, zoom, retry])
+  useEffect(() => {
+    if (!metricNames.length) return
+    const controller = new AbortController()
+    setCatalogError('')
+    const query = new URLSearchParams({ catalog: 'series' })
+    metricNames.forEach((name) => query.append('metrics', name))
+    void getJson<Series[]>(`/api/inventory/devices/${encodeURIComponent(deviceId)}/history?${query}`, controller.signal)
+      .then((items) => { if (!controller.signal.aborted) setCatalog(items) })
+      .catch((cause: unknown) => { if (!controller.signal.aborted) setCatalogError(cause instanceof Error ? cause.message : 'Could not load the series catalog.') })
+    return () => controller.abort()
+  }, [deviceId, metricNames, retry])
 
   function applyCustom() {
     const start = new Date(customStart); const end = new Date(customEnd)
@@ -82,9 +125,34 @@ function HistoryExplorer({ deviceId, range, rateUnit }: { deviceId: string; rang
     }
     setCustomError(''); setZoom({ start: start.toISOString(), end: end.toISOString() }); setEditing(false)
   }
-  const mixedUnits = new Set(history?.series.map((item) => item.unit)).size > 1
+  const seriesKey = (metric: MetricTarget) => `${metric.name}:${labelKey(metric.labels)}`
+  const candidates = new Map<string, MetricTarget>()
+  for (const item of catalog) {
+    if (metricNames.includes(item.name)) candidates.set(seriesKey(item), item)
+  }
+  for (const item of history?.series ?? []) {
+    if (!metricNames.includes(item.name)) continue
+    const value = item.points.reduce<number | undefined>((last, point) => point.value ?? last, undefined)
+    candidates.set(seriesKey(item), { name: item.name, unit: item.unit, labels: item.labels, value })
+  }
+  for (const item of device.latest?.metrics ?? []) {
+    if (metricNames.includes(item.name) && !candidates.has(seriesKey(item))) candidates.set(seriesKey(item), { name: item.name, unit: item.unit, labels: item.labels })
+  }
+  const focusedKey = focus ? seriesKey(focus) : null
+  const selected = focusedKey ? candidates.get(focusedKey) ?? focus : candidates.size === 1 ? candidates.values().next().value : undefined
+  const chartSeries = error ? [] : history?.series.filter((item) => metricNames.includes(item.name) && (!focusedKey || seriesKey(item) === focusedKey)) ?? []
+  const mixedUnits = new Set(chartSeries.map((item) => item.unit)).size > 1
+  const available = history?.metrics.filter((name) => source === 'All sources' || metricSource(name) === source) ?? []
 
-  return <Panel title="Explore history" actions={<>
+  function changeMetrics(values: string[]) {
+    initialMetric.current = false
+    setCatalog([])
+    setCatalogError('')
+    setMetricNames(values)
+    setFocus(null)
+  }
+
+  return <Panel title="Metric explorer" actions={<>
     {zoom && <Text size="xs" c="dimmed">{timeLabel(zoom.start)} – {timeLabel(zoom.end)}</Text>}
     {zoom && <Button size="xs" variant="subtle" onClick={() => setZoom(null)}>Reset zoom</Button>}
     <Button size="xs" variant="subtle" onClick={() => { setEditing((v) => !v); if (!customStart && history) { setCustomStart(toLocalInput(new Date(history.windowStart))); setCustomEnd(toLocalInput(new Date(history.windowEnd))) } }}>Custom interval</Button>
@@ -97,24 +165,43 @@ function HistoryExplorer({ deviceId, range, rateUnit }: { deviceId: string; rang
         <Text size="xs" c="dimmed">Timezone: {Intl.DateTimeFormat().resolvedOptions().timeZone}</Text>
       </Group>}
       {customError && <Alert color="red">{customError}</Alert>}
-      {error && <Alert color="red" title="History could not be loaded">{error}<Button size="xs" variant="light" ml="sm" onClick={() => setRetry((v) => v + 1)}>Retry</Button></Alert>}
-      {!history ? <Group><Loader size="xs" /><Text size="sm" c="dimmed">Loading history…</Text></Group>
-        : history.metrics.length === 0 ? <Text c="dimmed" size="sm">No measurements were recorded during this range.</Text>
+      {error && <Alert color="yellow" title="Chart unavailable">{error}{!focus && candidates.size > 1 && ' Choose a series to drill down.'}<Button size="xs" variant="light" ml="sm" onClick={() => setRetry((v) => v + 1)}>Retry</Button></Alert>}
+      {catalogError && <Alert color="red" title="Series catalog could not be loaded">{catalogError}<Button size="xs" variant="light" ml="sm" onClick={() => setRetry((v) => v + 1)}>Retry</Button></Alert>}
+      {saved && <Alert color="green" withCloseButton onClose={() => setSaved(false)}>Metric alert created. You can manage it under Alerts → Rules.</Alert>}
+      {!history ? !error && <Group><Loader size="xs" /><Text size="sm" c="dimmed">Loading metrics…</Text></Group>
+        : history.metrics.length === 0 ? <Text c="dimmed" size="sm">This device has no recorded metrics.</Text>
         : <>
-          <Checkbox.Group value={metricNames} onChange={(values) => setMetricNames(values.slice(0, 5))} description="Up to five metrics. Each label variant (a disk, an interface, a container) is its own line.">
-            <Group gap="sm" mt={6}>{history.metrics.map((name) => <Checkbox size="xs" key={name} value={name} label={prettyName(name)} disabled={!metricNames.includes(name) && metricNames.length >= 5} />)}</Group>
-          </Checkbox.Group>
+          <Group align="flex-start">
+            <Select label="Source" data={['All sources', 'Vigara Agent', 'SNMP']} value={source} allowDeselect={false} onChange={(value) => {
+              if (!value) return
+              setSource(value)
+              changeMetrics(metricNames.filter((name) => value === 'All sources' || metricSource(name) === value))
+            }} />
+            <MultiSelect label="Metrics" placeholder="Find a metric" searchable clearable maxValues={5}
+              data={available.map((name) => ({ value: name, label: `${prettyName(name)} · ${name}` }))}
+              nothingFoundMessage="No matching metrics" value={metricNames} onChange={changeMetrics} style={{ flex: '1 1 260px' }} />
+          </Group>
+          {metricNames.length > 0 && <Group align="end">
+            <Select label="Series" placeholder={loading ? 'Loading series…' : 'All matching series'} searchable clearable limit={100}
+              description={candidates.size > 1 ? 'Filter to one disk, interface, container, or other label set.' : undefined}
+              value={selected ? seriesKey(selected) : null} onChange={(key) => setFocus(key ? candidates.get(key) ?? null : null)}
+              data={[...candidates].map(([key, item]) => ({
+                value: key, label: [prettyName(item.name), ...Object.entries(item.labels ?? {}).map(([label, value]) => `${label}=${value}`)].join(' · '),
+              }))} disabled={!candidates.size} style={{ flex: '1 1 260px' }} />
+            <Button leftSection={<IconBellPlus size={16} />} disabled={!selected} onClick={() => { if (selected) { setSaved(false); setTarget(selected) } }}>Create alert</Button>
+          </Group>}
           <Checkbox size="xs" label="Normalize each line to 0–100%" checked={normalized || mixedUnits} disabled={mixedUnits} onChange={(event) => setNormalized(event.currentTarget.checked)} />
-          {history.series.length > 64 && <Alert color="yellow">More than 64 label variants match. Select fewer metrics to keep the chart readable.</Alert>}
-          <HistoryChart loading={loading} series={history.series.slice(0, 64)} history={history} normalized={normalized} rateUnit={rateUnit}
+          <HistoryChart loading={loading} series={chartSeries} history={history} normalized={normalized} rateUnit={rateUnit}
+            emptyMessage={error ? 'Select a series or retry the chart.' : metricNames.length ? 'No samples for the selection in this interval.' : 'Select a metric to view its history.'}
             onZoom={(start, end) => { setCustomStart(toLocalInput(start)); setCustomEnd(toLocalInput(end)); setZoom({ start: start.toISOString(), end: end.toISOString() }) }} />
-          <Text size="xs" c="dimmed">{history.resolution} · times use your local timezone · drag across the plot to zoom</Text>
+          {chartSeries.length > 0 && <Text size="xs" c="dimmed">{history.resolution} · times use your local timezone · drag across the plot to zoom</Text>}
         </>}
+      {target && <MetricAlert device={device} metric={target} onClose={() => setTarget(null)} onSaved={() => { setTarget(null); setSaved(true); onAlertSaved?.() }} />}
     </Stack>
   </Panel>
 }
 
-function HistoryChart({ loading, series, history, normalized, onZoom, rateUnit }: { loading: boolean; series: Series[]; history: History; normalized: boolean; onZoom: (start: Date, end: Date) => void; rateUnit: RateUnit }) {
+function HistoryChart({ loading, series, history, normalized, onZoom, rateUnit, emptyMessage }: { loading: boolean; series: Series[]; history: History; normalized: boolean; onZoom: (start: Date, end: Date) => void; rateUnit: RateUnit; emptyMessage: string }) {
   const useNormalized = normalized || new Set(series.map((item) => item.unit)).size > 1
   const rows = useMemo(() => chartRows(series as MetricSeries[], history.resolutionSeconds || 60, useNormalized, rateUnit), [series, history.resolutionSeconds, useNormalized, rateUnit])
   const [dragStart, setDragStart] = useState<number | null>(null)
@@ -127,13 +214,14 @@ function HistoryChart({ loading, series, history, normalized, onZoom, rateUnit }
       return original == null || !itemSeries ? null : <Text key={item.dataKey} size="xs">{name(itemSeries)}: {formatMetric(original, itemSeries.unit, rateUnit)} · {new Date(Number(item.payload.timestamp)).toLocaleString()}</Text>
     })}</Card>
   }
-  if (!series.length) return <Stack h={260} pos="relative" align="center" justify="center"><LoadingOverlay visible={loading} /><Text c="dimmed" size="sm">Select a metric above.</Text></Stack>
+  if (!series.length) return <Stack h={260} pos="relative" align="center" justify="center"><LoadingOverlay visible={loading} /><Text c="dimmed" size="sm">{emptyMessage}</Text></Stack>
   const start = new Date(history.windowStart).getTime(); const end = new Date(history.windowEnd).getTime()
   return <div className="chart-frame" style={{ position: 'relative' }}>
     <LoadingOverlay visible={loading} overlayProps={{ blur: 1 }} />
     <LineChart h={280} data={rows.data} dataKey="timestamp" series={rows.chartSeries.map((value) => ({ name: value.name, label: name(series[Number(value.name.replace('series_', ''))]!), color: value.color }))}
       withLegend connectNulls={false} withDots={false} strokeWidth={1.5}
-      yAxisLabel={useNormalized ? 'Normalized (%)' : series[0]?.unit === 'By/s' ? rateUnit : series[0]?.unit}
+      lineProps={({ name }) => ({ dot: isolatedMetricDot(rows.data, name) })}
+      yAxisLabel={useNormalized ? 'Normalized (%)' : series[0]?.unit === 'By/s' ? rateUnit : unitLabel(series[0]?.unit ?? '')}
       xAxisProps={{ type: 'number', domain: [start, end], tickFormatter: (value: number) => end - start > 86400000 ? new Date(value).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit' }) : new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }}
       yAxisProps={{ domain: useNormalized ? [0, 100] : ['auto', 'auto'], tickFormatter: (value: number) => useNormalized ? `${value}%` : String(value) }}
       tooltipProps={{ content: tooltip as never }}

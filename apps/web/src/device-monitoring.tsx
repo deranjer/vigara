@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Alert, Badge, Button, Card, Group, Loader, Progress, SimpleGrid, Stack, Text, Title } from '@mantine/core'
+import { ActionIcon, Alert, Badge, Button, Card, Group, Loader, Progress, SimpleGrid, Stack, Text, Title, Tooltip } from '@mantine/core'
 import { LineChart } from '@mantine/charts'
+import { IconBellPlus } from '@tabler/icons-react'
 import { type Device } from './device-types'
+import type { MetricTarget } from './metric-alert'
+import { isolatedMetricDot } from './metric-chart-dots'
 import { chartRows, formatMetric, type RateUnit } from './metric-utils'
 import { labelKey, measurementName, monitoringSections, type MonitoringCard } from './monitoring-utils'
 import { trendRefreshMs, trendToHistory, type TrendHistory, type TrendResponse } from './trend-utils'
@@ -22,7 +25,8 @@ function Trend({ card, history, loading, failed, rateUnit }: { card: MonitoringC
     {hasPoints ? <div role="img" aria-label={`${card.title}: ${card.trends.map(metric => measurementName(metric.name)).join(' and ')} over the selected interval`}>
       <LineChart h={110} data={rows.data} dataKey="timestamp"
         series={rows.chartSeries.map((item, index) => ({ name: item.name, label: measurementName(series[index]!.name), color: colors[index % colors.length]! }))}
-        withXAxis={false} withYAxis={false} gridAxis="none" withDots={series.every(item => item.points.filter(point => point.value !== null).length <= 1)} strokeWidth={2} curveType="linear" connectNulls={false}
+        withXAxis={false} withYAxis={false} gridAxis="none" withDots={false} strokeWidth={2} curveType="linear" connectNulls={false}
+        lineProps={({ name }) => ({ dot: isolatedMetricDot(rows.data, name) })}
         valueFormatter={value => formatMetric(value, unit, rateUnit)}
         xAxisProps={{ type: 'number', domain: history ? [new Date(history.windowStart).getTime(), new Date(history.windowEnd).getTime()] : ['dataMin', 'dataMax'] }}
         yAxisProps={{ domain: unit === '%' ? [0, 100] : [0, 'auto'] }}
@@ -32,7 +36,9 @@ function Trend({ card, history, loading, failed, rateUnit }: { card: MonitoringC
   </div>
 }
 
-function ResourceCard({ card, history, loading, failed, rateUnit, logicalCpus }: { card: MonitoringCard; history: TrendHistory | null; loading: boolean; failed: boolean; rateUnit: RateUnit; logicalCpus?: number }) {
+function ResourceCard({ card, history, loading, failed, rateUnit, logicalCpus, onCreateAlert }: {
+  card: MonitoringCard; history: TrendHistory | null; loading: boolean; failed: boolean; rateUnit: RateUnit; logicalCpus?: number; onCreateAlert: (metric: MetricTarget) => void
+}) {
   const total = card.capacity?.total?.value
   const free = card.capacity?.free?.value
   const validCapacity = total !== undefined && free !== undefined && Number.isFinite(total) && Number.isFinite(free) && total > 0 && free >= 0 && free <= total
@@ -43,7 +49,14 @@ function ResourceCard({ card, history, loading, failed, rateUnit, logicalCpus }:
     <Group align="flex-end" gap="xl" className="monitoring-values">
       {card.metrics.map(metric => <div key={`${metric.name}:${labelKey(metric.labels)}`}>
         <Group gap={5}>{card.trends.length > 1 && <span className="monitoring-series-dot" style={{ background: `var(--mantine-color-${colors[Math.max(0, card.trends.indexOf(metric)) % colors.length]!.replace('.', '-')})` }} />}<Text size="xs" c="dimmed">{measurementName(metric.name)}</Text></Group>
-        <Text size={metric === primary ? 'xl' : 'lg'} fw={metric === primary ? 700 : 500}>{Number.isFinite(metric.value) ? formatMetric(metric.value, metric.unit, rateUnit) : 'Unavailable'}</Text>
+        <Group gap={5} wrap="nowrap">
+          <Text size={metric === primary ? 'xl' : 'lg'} fw={metric === primary ? 700 : 500}>{Number.isFinite(metric.value) ? formatMetric(metric.value, metric.unit, rateUnit) : 'Unavailable'}</Text>
+          <Tooltip label="Create alert">
+            <ActionIcon size="sm" variant="subtle" aria-label={`Create alert for ${measurementName(metric.name)} · ${card.title}`} onClick={() => onCreateAlert(metric)}>
+              <IconBellPlus size={15} />
+            </ActionIcon>
+          </Tooltip>
+        </Group>
       </div>)}
     </Group>
     {usedPercent !== null && <div className="monitoring-capacity"><Progress value={usedPercent} color={usedPercent >= 90 ? 'red' : usedPercent >= 80 ? 'orange' : 'cyan'} size={6} aria-label={`${card.title}: ${usedPercent.toFixed(1)}% used`} /><Text size="xs" c="dimmed" mt={5}>{usedPercent.toFixed(1)}% used · {formatMetric(total! - free!, 'By')} used</Text></div>}
@@ -57,7 +70,7 @@ function ResourceCard({ card, history, loading, failed, rateUnit, logicalCpus }:
  * Every measurement in the device's latest snapshot, grouped by section (host, filesystems,
  * network, containers…), each card with a trend over `range`. One request loads all trends.
  */
-export function DeviceMonitoring({ device, range, rateUnit }: { device: Device; range: string; rateUnit: RateUnit }) {
+export function DeviceMonitoring({ device, range, rateUnit, onCreateAlert }: { device: Device; range: string; rateUnit: RateUnit; onCreateAlert: (metric: MetricTarget) => void }) {
   const [retry, setRetry] = useState(0)
   const sections = useMemo(() => monitoringSections(device.latest?.metrics ?? [], device.latest?.dockerContainers), [device.latest])
   const [state, setState] = useState<TrendState>({ range, history: null, loading: true, error: '' })
@@ -100,7 +113,7 @@ export function DeviceMonitoring({ device, range, rateUnit }: { device: Device; 
       <summary><Title order={3} component="span" id={`monitoring-${section.id}`}>{section.title}</Title><Text size="sm" c="dimmed" component="span">{section.id === 'containers' ? `${section.groups.length} containers · ` : ''}{section.description}</Text></summary>
       <div className="monitoring-groups">{section.groups.map(group => <div className={`${group.title ? 'monitoring-resource-group' : ''} ${group.cards.length > 1 ? 'monitoring-group-wide' : ''}`} key={group.id}>
         {group.title && <Text fw={600} size="sm" mb="sm" className="monitoring-group-label">{group.title}</Text>}
-        <SimpleGrid cols={{ base: 1, sm: Math.min(2, group.cards.length), xl: Math.min(3, group.cards.length) }} spacing="md">{group.cards.map(card => <ResourceCard key={card.id} card={card} history={current.history} loading={current.loading} failed={!!current.error} rateUnit={rateUnit} logicalCpus={device.latest?.host?.logicalCpus} />)}</SimpleGrid>
+        <SimpleGrid cols={{ base: 1, sm: Math.min(2, group.cards.length), xl: Math.min(3, group.cards.length) }} spacing="md">{group.cards.map(card => <ResourceCard key={card.id} card={card} history={current.history} loading={current.loading} failed={!!current.error} rateUnit={rateUnit} logicalCpus={device.latest?.host?.logicalCpus} onCreateAlert={onCreateAlert} />)}</SimpleGrid>
       </div>)}</div>
     </details>)}
     {current.history && <Text size="xs" c="dimmed">Trends: {new Date(current.history.windowStart).toLocaleString()} – {new Date(Math.min(new Date(current.history.windowEnd).getTime(), Date.now())).toLocaleString()}, {current.history.resolutionSeconds >= 3600 ? `${current.history.resolutionSeconds / 3600}-hour` : `${current.history.resolutionSeconds / 60}-minute`} averages. Hover for values. Gaps indicate missing measurements.</Text>}

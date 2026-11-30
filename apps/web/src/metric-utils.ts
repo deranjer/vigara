@@ -1,6 +1,24 @@
 export type MetricSeries = { name: string; unit: string; labels: Record<string, string>; points: { at: string; value: number | null; resolutionSeconds?: number }[] }
 export type RateUnit = 'B/s' | 'kB/s' | 'MB/s' | 'GB/s' | 'kb/s' | 'Mb/s' | 'Gb/s'
 
+export function metricSource(name: string) {
+  return /^(synology|snmp)_/.test(name) ? 'SNMP' : 'Vigara Agent'
+}
+
+export function metricUnit(name: string) {
+  if (name.endsWith('_percent')) return '%'
+  if (name.endsWith('_bytes')) return 'By'
+  if (name.endsWith('_bytes_per_second')) return 'By/s'
+  if (name.endsWith('_celsius')) return 'Cel'
+  if (name.endsWith('_milliseconds')) return 'ms'
+  if (name.endsWith('_seconds')) return 's'
+  return '1'
+}
+
+export function unitLabel(unit: string) {
+  return ({ By: 'B', 'By/s': 'B/s', Cel: '°C', '1': '' } as Record<string, string>)[unit] ?? unit
+}
+
 export function convertRate(value: number, displayUnit: RateUnit | 'bytes' | 'bits'): number {
   if (displayUnit === 'bits') return value * 8
   if (displayUnit === 'bytes' || displayUnit === 'B/s') return value
@@ -32,7 +50,8 @@ export function formatMetric(value: number, unit: string, rateUnit: RateUnit | '
     return `${Number(scaled.toFixed(scaled < 10 ? 1 : 0))} ${steps[index]}`
   }
   if (unit === 'By' || unit === 'bytes') { const steps = ['B', 'kB', 'MB', 'GB', 'TB']; let scaled = value; let index = 0; while (scaled >= 1000 && index < steps.length - 1) { scaled /= 1000; index++ }; return `${Number(scaled.toFixed(scaled < 10 ? 1 : 0))} ${steps[index]}` }
-  return `${Number(value.toFixed(2))}${unit ? ` ${unit}` : ''}`
+  const label = unitLabel(unit)
+  return `${Number(value.toFixed(2))}${label ? ` ${label}` : ''}`
 }
 
 export function seriesDisplayName(series: MetricSeries): string {
