@@ -284,6 +284,7 @@ code, kbd, pre, samp { font-family: var(--mantine-font-family-monospace); }
 .vg-pill[data-tone="info"] { --pill-tone: var(--vg-info); }
 .vg-pill[data-tone="ok"] { --pill-tone: var(--vg-ok); }
 .vg-pill[data-tone="idle"] { --pill-tone: var(--mantine-color-dimmed); }
+.vg-draft-link:hover, .vg-draft-link:focus-visible { text-decoration: underline; }
 .vg-meta-row { display: flex; flex-wrap: wrap; align-items: center; }
 .vg-meta-row > * + *::before { content: "·"; margin: 0 7px; color: var(--mantine-color-dimmed); }
 .vg-meta-row svg { vertical-align: -2px; }

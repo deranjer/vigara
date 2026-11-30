@@ -4,6 +4,7 @@ import { IconChevronLeft, IconChevronRight, IconFile, IconLock, IconPlus, IconRo
 import { relativeTime } from './overview-utils'
 import { route as routeOf, type Route } from './route'
 import { StackDiff } from './stack-diff'
+import { isEncryptedEnvironmentFile } from './stack-environment-utils'
 import type { RuntimeData } from './stack-runtime'
 import { activityItems, deploymentTitle, deploymentTone, imageTag, type Deployment, type RequiredHostPath, type ReviewStep, type Revision } from './stack-workspace-utils'
 import { StatusText, type StatusTone } from './status'
@@ -23,8 +24,8 @@ export function FileList({ files, changes, selected, readOnly, onSelect, onAdd, 
     {paths.map((path) => {
       const status = changes.get(path)
       const removed = status === 'Removed'
-      return <UnstyledButton key={path} className="vg-ws-file" data-active={path === selected || undefined} data-removed={removed || undefined} disabled={removed} onClick={() => onSelect(path)} title={status ? `${path} · ${status.toLowerCase()} in the draft` : path}>
-        {path.endsWith('.sops') ? <IconLock size={14} aria-hidden="true" /> : <IconFile size={14} aria-hidden="true" />}
+      return <UnstyledButton key={path} className="vg-ws-file" data-active={path === selected || undefined} data-removed={removed || undefined} aria-current={path === selected ? 'true' : undefined} onClick={() => onSelect(path)} aria-label={status ? `${path}, ${status.toLowerCase()} in the draft` : undefined} title={removed ? 'View the previous contents of ' + path : path}>
+        {isEncryptedEnvironmentFile(path) ? <IconLock size={14} aria-hidden="true" /> : <IconFile size={14} aria-hidden="true" />}
         <span className="vg-ellipsis">{path}</span>
         {status && <span className="vg-ws-mark" data-status={status}>{status === 'Changed' ? 'M' : status[0]}</span>}
       </UnstyledButton>
@@ -113,7 +114,7 @@ export function DeployFailureHelp({ job, hostPaths, projectName, onContainers }:
 
 /** One bar for the draft or an undeployed revision, with the way forward. */
 export function DraftBar({ tone, children, actions }: { tone: StatusTone; children: ReactNode; actions: ReactNode }) {
-  return <div className="vg-draftbar" role="status"><span className="vg-status-dot" data-tone={tone} aria-hidden="true" /><span className="vg-grow">{children}</span><Group gap="xs" wrap="nowrap">{actions}</Group></div>
+  return <div className="vg-draftbar" role="status"><span className="vg-status-dot" data-tone={tone} aria-hidden="true" /><span className="vg-grow">{children}</span><Group gap="xs">{actions}</Group></div>
 }
 
 /** Saved revisions and deployments on one timeline, with the draft's changes on top. */

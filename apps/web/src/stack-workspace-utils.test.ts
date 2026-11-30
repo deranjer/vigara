@@ -1,5 +1,24 @@
 import { describe, expect, it } from 'vitest'
-import { activityItems, changedPaths, deploymentTitle, deploymentTone, draftSummary, firstReviewStep, imageTag, requiredHostPaths } from './stack-workspace-utils'
+import { activityItems, changedPaths, deploymentTitle, deploymentTone, draftSummary, firstReviewStep, imageTag, requiredHostPaths, stackFileView } from './stack-workspace-utils'
+
+describe('stack file versions', () => {
+  const deployed = { 'compose.yaml': 'nginx:1.25', 'legacy.conf': 'deployed contents' }
+  const saved = { 'compose.yaml': 'nginx:1.26', 'legacy.conf': 'saved contents' }
+  const draft = { 'compose.yaml': 'nginx:1.27' }
+  const changes = changedPaths(saved, draft)
+
+  it('keeps a removed file browseable and uses the deployed copy when available', () => {
+    const versions = { deployed, saved, draft }
+    expect(stackFileView('draft', versions, 'legacy.conf', changes)).toEqual({ files: draft, path: 'legacy.conf', content: 'deployed contents', source: 'deployed', removed: true })
+    expect(stackFileView('deployed', versions, 'legacy.conf', changes)).toMatchObject({ files: deployed, content: 'deployed contents', removed: false })
+  })
+
+  it('uses the saved copy for a removed file when there is no deployment', () => {
+    const versions = { deployed: {}, saved, draft }
+    expect(stackFileView('draft', versions, 'legacy.conf', changes)).toMatchObject({ content: 'saved contents', source: 'saved', removed: true })
+    expect(stackFileView('deployed', versions, 'legacy.conf', changes)).toMatchObject({ files: {}, path: null, content: undefined, source: 'deployed' })
+  })
+})
 
 describe('required host paths', () => {
   const compose = `services:
