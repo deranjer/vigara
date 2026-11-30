@@ -6,7 +6,7 @@ export type Metric = { name: string; value: number; unit: string; labels?: Recor
 export type DockerContainer = { id: string; name?: string; image?: string; state: string }
 export type Snapshot = { observedAt?: string; host?: { os?: string; osVersion?: string; architecture?: string; agentVersion?: string; cpuModel?: string; logicalCpus?: number; totalMemoryBytes?: number; uptimeSeconds?: number; hardwareInventory?: HardwareInventory }; metrics?: Metric[]; dockerContainers?: DockerContainer[]; errors?: { capability: string; message: string }[] }
 export type DeviceStatus = 'healthy' | 'stale' | 'failed' | 'unsupported'
-export type Device = { telemetryDelivery?: TelemetryDelivery | null; id: string; name: string; platformId?: string | null; status: DeviceStatus; agentId?: string | null; platform: string; architecture: string; agentVersion: string; capabilities: string[]; lastSeenAt?: string | null; latest?: Snapshot; telemetryObservedAt?: string | null; collectionErrors?: Snapshot['errors'] }
+export type Device = { source?: 'synology-snmp'; target?: string; telemetryDelivery?: TelemetryDelivery | null; id: string; name: string; platformId?: string | null; status: DeviceStatus; agentId?: string | null; platform: string; architecture: string; agentVersion: string; capabilities: string[]; lastSeenAt?: string | null; latest?: Snapshot; telemetryObservedAt?: string | null; collectionErrors?: Snapshot['errors'] }
 export type DevicePage = { devices: Device[]; total: number; offset: number; limit: number }
 
 export const statusLabel: Record<DeviceStatus, string> = { healthy: 'Healthy', stale: 'Stale', failed: 'Failed', unsupported: 'Unsupported' }

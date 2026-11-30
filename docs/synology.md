@@ -1,5 +1,16 @@
 # Synology DS923+ monitoring and backup
 
+## Monitor a NAS from the Vigara server
+
+1. In DSM, enable SNMP under **Control Panel → Terminal & SNMP → SNMP**, select **SNMPv1, SNMPv2c service**, and set a dedicated community. Allow UDP 161 from the Vigara server’s source address on the NAS network. SNMP v2c transmits the community unencrypted.
+2. Set `VIGIRA_SNMP_MASTER_KEY` in the Vigara server environment to the output of `openssl rand -base64 32`. For a Compose install, set it in the server’s environment file and recreate the server container. Keep a backup of this key with any database backup. If the key changes, enter the community again in each NAS’s settings.
+3. Sign in as an administrator and choose **Devices → Add device → Monitor a Synology NAS**. Enter the NAS name, private IP address, and community. The server polls the NAS on UDP 161 once a minute.
+4. Open the NAS record to see system and disk readings, the latest poll and any collection errors. **Metrics → Explore history** shows retained samples. **Settings** allows you to update the name, address, or community, or delete the monitor.
+
+If the first poll fails, verify that the server process or container can reach the NAS and that DSM sees an allowed source address. After server polling is working, remove the optional Synology environment variables from the old polling agent if you were using one. Existing samples from that agent remain on its record.
+
+## Optional monitoring from an enrolled agent
+
 This integration targets a Synology DS923+ running DSM 7.4.1-90080. DSM 7.4 documents SNMP v1, v2c, and v3 support. The Vigira agent currently uses read-only SNMP v2c and Synology's documented System and Disk MIB objects; it does not use private DSM endpoints or shell access. Synology's MIB guide documents system partition status and NAS temperature, and per-disk deployment status and temperature. Disk status is the DSM deployment state, not a SMART, RAID, storage-pool, or volume health verdict. The collector accepts system status 1 (normal) and 2 (failed), and disk statuses 1–5; it does not treat unknown values as healthy.
 
 Enable SNMP in DSM only after restricting its access to the agent host or a trusted management network. SNMP v2c sends the read community without encryption. Use a dedicated read-only community and firewall rules; do not reuse a password. The community is supplied to the agent as a private environment variable, is not included in telemetry, and is never copied into collector errors. DSM supports SNMPv3, but this initial collector does not yet implement its credentials or privacy settings.

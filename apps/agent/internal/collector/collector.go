@@ -15,9 +15,9 @@ import (
 	"unicode/utf8"
 
 	dockercollector "github.com/deranjer/vigara/apps/agent/internal/collector/docker"
-	"github.com/deranjer/vigara/apps/agent/internal/collector/synology"
 	"github.com/deranjer/vigara/apps/agent/internal/networkcheck"
 	"github.com/deranjer/vigara/internal/protocol"
+	"github.com/deranjer/vigara/internal/synology"
 	"github.com/shirou/gopsutil/v4/cpu"
 	"github.com/shirou/gopsutil/v4/disk"
 	"github.com/shirou/gopsutil/v4/host"

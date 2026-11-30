@@ -51,6 +51,8 @@ func (h *Handler) authorized(w http.ResponseWriter, r *http.Request) bool {
 }
 
 type Device struct {
+	Target              string          `json:"target,omitempty"`
+	Source              string          `json:"source,omitempty"`
 	ID                  string          `json:"id"`
 	Name                string          `json:"name"`
 	PlatformID          *string         `json:"platformId"`
@@ -103,9 +105,10 @@ func (h *Handler) devices(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := h.pool.Query(r.Context(), `SELECT d.id::text,d.display_name,d.platform_id,d.created_at,d.last_seen_at,
-		i.id::text,i.revoked_at IS NOT NULL,COALESCE(i.platform,''),COALESCE(i.architecture,''),COALESCE(i.agent_version,''),COALESCE(i.capabilities,'[]'::jsonb),l.payload,l.observed_at,CASE WHEN delivery.agent_id IS NULL THEN NULL ELSE jsonb_build_object('lastAttemptAt',delivery.last_attempt_at,'lastStatusCode',delivery.last_status_code,'retryAt',delivery.retry_at,'lastAcceptedAt',delivery.last_accepted_at,'queueReportedAt',delivery.queue_reported_at,'queuedSnapshots',delivery.queued_snapshots,'oldestQueuedAt',delivery.oldest_queued_at,'newestQueuedAt',delivery.newest_queued_at,'limitPerMinute',$3::int) END
+		i.id::text,i.revoked_at IS NOT NULL,COALESCE(i.platform,''),COALESCE(i.architecture,''),COALESCE(i.agent_version,''),COALESCE(i.capabilities,'[]'::jsonb),l.payload,l.observed_at,CASE WHEN delivery.agent_id IS NULL THEN NULL ELSE jsonb_build_object('lastAttemptAt',delivery.last_attempt_at,'lastStatusCode',delivery.last_status_code,'retryAt',delivery.retry_at,'lastAcceptedAt',delivery.last_accepted_at,'queueReportedAt',delivery.queue_reported_at,'queuedSnapshots',delivery.queued_snapshots,'oldestQueuedAt',delivery.oldest_queued_at,'newestQueuedAt',delivery.newest_queued_at,'limitPerMinute',$3::int) END, COALESCE(host(m.address), '')
 		FROM devices d LEFT JOIN LATERAL (SELECT * FROM agent_identities ai WHERE ai.device_id=d.id ORDER BY (ai.revoked_at IS NULL) DESC,ai.created_at DESC LIMIT 1) i ON true
-		LEFT JOIN agent_telemetry_latest l ON l.agent_id=i.id LEFT JOIN agent_telemetry_delivery delivery ON delivery.agent_id=i.id ORDER BY d.display_name,d.id LIMIT $1 OFFSET $2`, limit, offset, telemetry.MaxSnapshotsPerMinute)
+		LEFT JOIN synology_monitors m ON m.device_id=d.id
+ LEFT JOIN agent_telemetry_latest l ON l.agent_id=COALESCE(i.id,m.device_id) LEFT JOIN agent_telemetry_delivery delivery ON delivery.agent_id=i.id ORDER BY d.display_name,d.id LIMIT $1 OFFSET $2`, limit, offset, telemetry.MaxSnapshotsPerMinute)
 	if err != nil {
 		http.Error(w, "could not load devices", 500)
 		return
@@ -116,7 +119,7 @@ func (h *Handler) devices(w http.ResponseWriter, r *http.Request) {
 		var d Device
 		var caps, payload []byte
 		var obs *time.Time
-		if err = rows.Scan(&d.ID, &d.Name, &d.PlatformID, &d.CreatedAt, &d.LastSeenAt, &d.AgentID, &d.Revoked, &d.Platform, &d.Architecture, &d.AgentVersion, &caps, &payload, &obs, &d.TelemetryDelivery); err != nil {
+		if err = rows.Scan(&d.ID, &d.Name, &d.PlatformID, &d.CreatedAt, &d.LastSeenAt, &d.AgentID, &d.Revoked, &d.Platform, &d.Architecture, &d.AgentVersion, &caps, &payload, &obs, &d.TelemetryDelivery, &d.Target); err != nil {
 			http.Error(w, "could not load devices", 500)
 			return
 		}
@@ -133,6 +136,10 @@ func (h *Handler) devices(w http.ResponseWriter, r *http.Request) {
 			_ = json.Unmarshal(payload, &snapshot)
 			d.CollectionErrors = snapshot.Errors
 		}
+		if d.Target != "" {
+			d.Source = "synology-snmp"
+			d.Platform = "synology"
+		}
 		d.Status = "unsupported"
 		if d.AgentID != nil {
 			d.Status = "healthy"
@@ -148,6 +155,15 @@ func (h *Handler) devices(w http.ResponseWriter, r *http.Request) {
 		}
 		if !d.Revoked && d.AgentID != nil && (!freshTelemetry || d.LastSeenAt == nil || time.Since(*d.LastSeenAt) > 5*time.Minute) {
 			d.Status = "stale"
+		}
+		if d.Source == "synology-snmp" {
+			d.Status = "stale"
+			if freshTelemetry {
+				d.Status = "healthy"
+				if len(d.CollectionErrors) > 0 && string(d.CollectionErrors) != "null" && string(d.CollectionErrors) != "[]" {
+					d.Status = "failed"
+				}
+			}
 		}
 		result = append(result, d)
 	}
@@ -299,8 +315,8 @@ func (h *Handler) history(w http.ResponseWriter, r *http.Request) {
 	// Reserve one point per series for a partial bucket at either edge.
 	var seriesCount int64
 	if err := h.pool.QueryRow(r.Context(), `SELECT count(*) FROM (SELECT DISTINCT s.metric_name,s.labels
-		FROM telemetry_metric_series s JOIN agent_identities i ON i.id=s.agent_id
-		WHERE i.device_id=$1 AND i.revoked_at IS NULL AND s.metric_name=ANY($2::text[]) AND s.last_observed_at >= $3) s`, deviceID, metricNames, windowStart).Scan(&seriesCount); err != nil {
+		FROM telemetry_metric_series s JOIN active_device_telemetry_sources i ON i.id=s.agent_id
+		WHERE i.device_id=$1 AND s.metric_name=ANY($2::text[]) AND s.last_observed_at >= $3) s`, deviceID, metricNames, windowStart).Scan(&seriesCount); err != nil {
 		http.Error(w, "could not load history", 500)
 		return
 	}
@@ -317,7 +333,7 @@ func (h *Handler) history(w http.ResponseWriter, r *http.Request) {
 	// hourly row is only used where no summarised raw sample overlaps it.
 	hourly := binSeconds >= 3600
 	var hasRollup bool
-	if err := h.pool.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM telemetry_metric_rollups r JOIN agent_identities i ON i.id=r.agent_id WHERE i.device_id=$1 AND i.revoked_at IS NULL AND r.bucket_start < $3 AND r.bucket_start + interval '1 hour' > $2 AND r.metric_name=ANY($4::text[]))`, deviceID, windowStart, windowEnd, metricNames).Scan(&hasRollup); err != nil {
+	if err := h.pool.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM telemetry_metric_rollups r JOIN active_device_telemetry_sources i ON i.id=r.agent_id WHERE i.device_id=$1 AND r.bucket_start < $3 AND r.bucket_start + interval '1 hour' > $2 AND r.metric_name=ANY($4::text[]))`, deviceID, windowStart, windowEnd, metricNames).Scan(&hasRollup); err != nil {
 		http.Error(w, "could not load history", 500)
 		return
 	}
@@ -333,10 +349,10 @@ func (h *Handler) history(w http.ResponseWriter, r *http.Request) {
 		withRolledHours = `, rolled_hours AS (SELECT DISTINCT date_bin('1 hour', t.observed_at, TIMESTAMPTZ '2000-01-01 00:00:00+00') AS hour FROM agent_telemetry t JOIN device_agents a ON a.id=t.agent_id WHERE t.rolled_at IS NOT NULL AND t.observed_at >= $2 AND t.observed_at <= $3)`
 		rollupFilter = " AND NOT EXISTS (SELECT 1 FROM rolled_hours h WHERE h.hour=r.bucket_start)"
 	}
-	rows, err := h.pool.Query(r.Context(), `WITH device_agents AS (SELECT id FROM agent_identities WHERE device_id=$1 AND revoked_at IS NULL)`+withRolledHours+`, raw AS (
+	rows, err := h.pool.Query(r.Context(), `WITH device_agents AS (SELECT id FROM active_device_telemetry_sources WHERE device_id=$1)`+withRolledHours+`, raw AS (
 		SELECT t.observed_at AS at,m->>'name' name,COALESCE(m->>'unit',CASE m->>'name' WHEN 'cpu_used_percent' THEN '%' WHEN 'memory_available_bytes' THEN 'By' WHEN 'memory_total_bytes' THEN 'By' WHEN 'memory_used_percent' THEN '%' WHEN 'uptime_seconds' THEN 's' WHEN 'filesystem_total_bytes' THEN 'By' WHEN 'filesystem_free_bytes' THEN 'By' WHEN 'network_receive_bytes_per_second' THEN 'By/s' WHEN 'network_send_bytes_per_second' THEN 'By/s' WHEN 'disk_read_bytes_per_second' THEN 'By/s' WHEN 'disk_write_bytes_per_second' THEN 'By/s' ELSE '' END) unit,COALESCE(NULLIF(m->'labels','null'::jsonb),'{}'::jsonb) labels,(m->>'value')::double precision value,NULL::double precision min,NULL::double precision max,1::bigint samples,$4::bigint source_resolution
 	 FROM agent_telemetry t JOIN device_agents a ON a.id=t.agent_id CROSS JOIN LATERAL jsonb_array_elements(COALESCE(t.payload->'metrics','[]'::jsonb)) m WHERE t.observed_at >= $2 AND t.observed_at <= $3 AND m->>'name'=ANY($5::text[])`+rawFilter+`
-		UNION ALL SELECT r.bucket_start,r.metric_name,CASE r.metric_name WHEN 'cpu_used_percent' THEN '%' WHEN 'memory_available_bytes' THEN 'By' WHEN 'memory_total_bytes' THEN 'By' WHEN 'memory_used_percent' THEN '%' WHEN 'uptime_seconds' THEN 's' WHEN 'filesystem_total_bytes' THEN 'By' WHEN 'filesystem_free_bytes' THEN 'By' WHEN 'network_receive_bytes_per_second' THEN 'By/s' WHEN 'network_send_bytes_per_second' THEN 'By/s' WHEN 'disk_read_bytes_per_second' THEN 'By/s' WHEN 'disk_write_bytes_per_second' THEN 'By/s' WHEN 'docker_cpu_capacity_used_percent' THEN '%' WHEN 'docker_memory_usage_bytes' THEN 'By' WHEN 'docker_memory_limit_bytes' THEN 'By' WHEN 'docker_memory_used_percent' THEN '%' WHEN 'docker_network_receive_bytes_per_second' THEN 'By/s' WHEN 'docker_network_transmit_bytes_per_second' THEN 'By/s' ELSE '' END,r.labels,r.sum_value/r.sample_count,r.min_value,r.max_value,r.sample_count,3600::bigint FROM telemetry_metric_rollups r JOIN device_agents a ON a.id=r.agent_id WHERE r.bucket_start >= $2 AND r.bucket_start + interval '1 hour' <= $3 AND r.metric_name=ANY($5::text[])`+rollupFilter+`
+		UNION ALL SELECT r.bucket_start,r.metric_name,CASE r.metric_name WHEN 'cpu_used_percent' THEN '%' WHEN 'memory_available_bytes' THEN 'By' WHEN 'memory_total_bytes' THEN 'By' WHEN 'memory_used_percent' THEN '%' WHEN 'uptime_seconds' THEN 's' WHEN 'filesystem_total_bytes' THEN 'By' WHEN 'filesystem_free_bytes' THEN 'By' WHEN 'network_receive_bytes_per_second' THEN 'By/s' WHEN 'network_send_bytes_per_second' THEN 'By/s' WHEN 'disk_read_bytes_per_second' THEN 'By/s' WHEN 'disk_write_bytes_per_second' THEN 'By/s' WHEN 'synology_temperature_celsius' THEN 'Cel' WHEN 'synology_disk_temperature_celsius' THEN 'Cel' WHEN 'synology_system_status' THEN '1' WHEN 'synology_disk_status' THEN '1' WHEN 'docker_cpu_capacity_used_percent' THEN '%' WHEN 'docker_memory_usage_bytes' THEN 'By' WHEN 'docker_memory_limit_bytes' THEN 'By' WHEN 'docker_memory_used_percent' THEN '%' WHEN 'docker_network_receive_bytes_per_second' THEN 'By/s' WHEN 'docker_network_transmit_bytes_per_second' THEN 'By/s' ELSE '' END,r.labels,r.sum_value/r.sample_count,r.min_value,r.max_value,r.sample_count,3600::bigint FROM telemetry_metric_rollups r JOIN device_agents a ON a.id=r.agent_id WHERE r.bucket_start >= $2 AND r.bucket_start + interval '1 hour' <= $3 AND r.metric_name=ANY($5::text[])`+rollupFilter+`
 	), binned AS (SELECT CASE WHEN raw.source_resolution=3600 AND $4<3600 THEN raw.at ELSE GREATEST(date_bin(($4 * interval '1 second'),raw.at,$6::timestamptz),$2::timestamptz) END at,name,unit,labels,sum(value*samples)/sum(samples) value,min(COALESCE(min,value)) min,max(COALESCE(max,value)) max,sum(samples)::bigint samples,GREATEST(max(source_resolution),$4)::bigint source_resolution FROM raw GROUP BY 1,2,3,4)
 	SELECT at,name,unit,labels,value,min,max,samples,source_resolution FROM binned WHERE at <= $3 ORDER BY name,labels,at LIMIT 20001`, deviceID, windowStart, windowEnd, binSeconds, metricNames, binOrigin)
 	if err != nil {
@@ -444,17 +460,17 @@ const (
 // index probe per distinct name, because DISTINCT over every hourly row grows
 // with a year of history and ran on every request.
 const metricNamesSQL = `SELECT metric_name FROM (
-	SELECT s.metric_name FROM telemetry_metric_series s JOIN agent_identities i ON i.id=s.agent_id WHERE i.device_id=$1 AND i.revoked_at IS NULL
+	SELECT s.metric_name FROM telemetry_metric_series s JOIN active_device_telemetry_sources i ON i.id=s.agent_id WHERE i.device_id=$1
 	UNION
-	SELECT n.metric_name FROM agent_identities i CROSS JOIN LATERAL (
+	SELECT n.metric_name FROM active_device_telemetry_sources i CROSS JOIN LATERAL (
 		WITH RECURSIVE names AS (
 			(SELECT r.metric_name FROM telemetry_metric_rollups r WHERE r.agent_id=i.id ORDER BY r.metric_name LIMIT 1)
 			UNION ALL
 			SELECT (SELECT r.metric_name FROM telemetry_metric_rollups r WHERE r.agent_id=i.id AND r.metric_name > names.metric_name ORDER BY r.metric_name LIMIT 1) FROM names WHERE names.metric_name IS NOT NULL
 		) SELECT metric_name FROM names WHERE metric_name IS NOT NULL
-	) n WHERE i.device_id=$1 AND i.revoked_at IS NULL
+	) n WHERE i.device_id=$1
 	UNION
-	SELECT m->>'name' FROM agent_telemetry_latest t JOIN agent_identities i ON i.id=t.agent_id CROSS JOIN LATERAL jsonb_array_elements(COALESCE(t.payload->'metrics','[]'::jsonb)) m WHERE i.device_id=$1 AND i.revoked_at IS NULL
+	SELECT m->>'name' FROM agent_telemetry_latest t JOIN active_device_telemetry_sources i ON i.id=t.agent_id CROSS JOIN LATERAL jsonb_array_elements(COALESCE(t.payload->'metrics','[]'::jsonb)) m WHERE i.device_id=$1
 ) names ORDER BY 1 LIMIT 129`
 
 var uuidRE = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)

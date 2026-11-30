@@ -40,7 +40,7 @@ export function DeviceMetrics({ device }: { device: Device }) {
       </Group>
     </Group>
     {!!device.collectionErrors?.length && <Alert color="red" title="Collection errors">{device.collectionErrors.map((item, index) => <Text key={`${item.capability}-${index}`} size="sm">{item.capability}: {item.message}</Text>)}</Alert>}
-    <DeviceMonitoring key={device.id} device={device} range={range} rateUnit={rateUnit} />
+    {device.source !== 'synology-snmp' && <DeviceMonitoring key={device.id} device={device} range={range} rateUnit={rateUnit} />}
     <HistoryExplorer key={`history-${device.id}`} deviceId={device.id} range={range} rateUnit={rateUnit} />
   </Stack>
 }

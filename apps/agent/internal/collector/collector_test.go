@@ -3,8 +3,8 @@ package collector
 import (
 	"context"
 	"fmt"
-	"github.com/deranjer/vigara/apps/agent/internal/collector/synology"
 	"github.com/deranjer/vigara/internal/protocol"
+	"github.com/deranjer/vigara/internal/synology"
 	"math"
 	"net/http"
 	"net/http/httptest"

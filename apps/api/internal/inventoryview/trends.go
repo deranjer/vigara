@@ -71,7 +71,7 @@ func trendGrid(plan trendPlan, now time.Time) (start, end time.Time, bins int) {
 }
 
 const trendSQL = `WITH device_agents AS (
-	SELECT id FROM agent_identities WHERE device_id=$1 AND revoked_at IS NULL
+	SELECT id FROM active_device_telemetry_sources WHERE device_id=$1
 ), cur AS (
 	-- Only series the device reports now. Recreated containers and unplugged
 	-- interfaces leave thousands of dead series that no card can display.
