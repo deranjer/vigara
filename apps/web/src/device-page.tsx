@@ -16,6 +16,7 @@ import { TelemetryDeliveryPanel } from './telemetry-delivery'
 import { TerminalPanel } from './terminal-panel'
 import { Panel } from './ui'
 import { SynologyMonitorSettings, SynologyOverview } from './synology-monitor'
+import { SynologyMIBBrowser } from './synology-mib-browser'
 
 type Availability = { expectedAwake: boolean; maintenanceActive: boolean }
 type Props = { device: Device; tab: string | null; role: string; onNavigate: (route: Route) => void; onRefresh: () => void; onDeleted: () => void; onReinstall: () => void }
@@ -44,12 +45,12 @@ export function DevicePage({ device, tab: rawTab, role, onNavigate, onRefresh, o
 
 function SynologyPage({ device, tab: rawTab, role, onNavigate, onRefresh, onDeleted }: Omit<Props, 'onReinstall'>) {
   const admin = role === 'admin'
-  const tab = rawTab === 'metrics' || (admin && rawTab === 'settings') ? rawTab : 'overview'
+  const tab = rawTab === 'metrics' || (admin && (rawTab === 'settings' || rawTab === 'mib')) ? rawTab : 'overview'
   return <div className="vg-page vg-device">
     <header className="vg-device-head">
       <div className="vg-device-title">
         <Group gap="sm"><Title order={1}>{device.name}</Title><StatusText tone={deviceTone(device.status)}>{statusLabel[device.status]}</StatusText></Group>
-        <Text size="sm" c="dimmed" mt={4}>Synology SNMP · {device.target}</Text>
+        <Text size="sm" c="dimmed" mt={4}>Synology {device.snmpVersion === '3' ? 'SNMPv3' : 'SNMP v2c'} · {device.target}</Text>
       </div>
       <Button size="xs" variant="default" onClick={onRefresh}>Refresh</Button>
     </header>
@@ -57,10 +58,12 @@ function SynologyPage({ device, tab: rawTab, role, onNavigate, onRefresh, onDele
       <Tabs.List mb="lg">
         <Tabs.Tab value="overview">Overview</Tabs.Tab>
         <Tabs.Tab value="metrics">Metrics</Tabs.Tab>
+        {admin && <Tabs.Tab value="mib">MIB browser</Tabs.Tab>}
         {admin && <Tabs.Tab value="settings">Settings</Tabs.Tab>}
       </Tabs.List>
       <Tabs.Panel value="overview"><SynologyOverview device={device} /></Tabs.Panel>
       <Tabs.Panel value="metrics"><DeviceMetrics device={device} /></Tabs.Panel>
+      {admin && <Tabs.Panel value="mib"><SynologyMIBBrowser deviceId={device.id} /></Tabs.Panel>}
       {admin && <Tabs.Panel value="settings"><Stack gap="lg">
         <SynologyMonitorSettings device={device} onSaved={onRefresh} />
         <DeleteDevice device={device} onDeleted={onDeleted} />

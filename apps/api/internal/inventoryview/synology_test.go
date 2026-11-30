@@ -21,6 +21,14 @@ import (
 
 func TestSynologyMonitorInventoryAndHistory(t *testing.T) {
 	const community = "fixture-private-community"
+	exposesCredential := func(body string) bool {
+		for _, value := range []string{community, "fixture-v3-user", "fixture-v3-auth", "fixture-v3-privacy"} {
+			if strings.Contains(body, value) {
+				return true
+			}
+		}
+		return false
+	}
 	pool := inventoryTestPool(t)
 	ctx := context.Background()
 	authService := auth.NewService(pool, db.New(pool))
@@ -46,7 +54,7 @@ func TestSynologyMonitorInventoryAndHistory(t *testing.T) {
 		}
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, r)
-		if w.Code != want || strings.Contains(w.Body.String(), community) {
+		if w.Code != want || exposesCredential(w.Body.String()) {
 			t.Fatalf("%s %s returned %d, want %d. Response leaked community: %v", method, path, w.Code, want, strings.Contains(w.Body.String(), community))
 		}
 		return w.Body.Bytes()
@@ -65,7 +73,7 @@ func TestSynologyMonitorInventoryAndHistory(t *testing.T) {
 	request(http.MethodPut, endpoint+"/"+created.ID, `{"name":"Renamed NAS","address":"192.168.1.24"}`, "", true, http.StatusBadRequest)
 
 	var sealed []byte
-	if err := pool.QueryRow(ctx, `SELECT community FROM synology_monitors WHERE device_id=$1`, created.ID).Scan(&sealed); err != nil || len(sealed) <= len(community) || strings.Contains(string(sealed), community) {
+	if err := pool.QueryRow(ctx, `SELECT credentials FROM synology_monitors WHERE device_id=$1`, created.ID).Scan(&sealed); err != nil || len(sealed) <= len(community) || strings.Contains(string(sealed), community) {
 		t.Fatal("the monitor community was not stored as ciphertext")
 	}
 	var identities int
@@ -95,7 +103,7 @@ func TestSynologyMonitorInventoryAndHistory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if device := inventoryDevice(); device.AgentID != nil || device.Source != "synology-snmp" || device.Name != "Renamed NAS" || device.Target != "192.168.1.23" || device.Status != "stale" {
+	if device := inventoryDevice(); device.AgentID != nil || device.SNMPVersion != "2c" || device.Source != "synology-snmp" || device.Name != "Renamed NAS" || device.Target != "192.168.1.23" || device.Status != "stale" {
 		t.Fatalf("unexpected pending monitor: %+v", device)
 	}
 	observed := time.Now().UTC().Add(-2 * time.Minute)
@@ -140,6 +148,16 @@ func TestSynologyMonitorInventoryAndHistory(t *testing.T) {
 	if len(points) != 1 || points[0].Value == nil || *points[0].Value != 42 {
 		t.Fatalf("unexpected NAS history: %+v", points)
 	}
+
+	monitorPath := endpoint + "/" + created.ID
+	request(http.MethodPut, monitorPath, `{"name":"Renamed NAS","address":"192.168.1.23","version":"3"}`, "", true, http.StatusBadRequest)
+	request(http.MethodPut, monitorPath, `{"name":"Renamed NAS","address":"192.168.1.23","version":"3","v3":{"username":"fixture-v3-user","authProtocol":"sha256","authPassword":"fixture-v3-auth","privacyPassword":"fixture-v3-privacy"}}`, "", true, http.StatusOK)
+	if got := inventoryDevice().SNMPVersion; got != "3" {
+		t.Fatalf("wrong SNMP version %q", got)
+	}
+	request(http.MethodPut, monitorPath, `{"name":"Retained NAS","address":"192.168.1.23","version":"3"}`, "", true, http.StatusOK)
+	request(http.MethodPost, monitorPath+"/browse", `{"root":"1.3.6.1","after":"1.3.7.0"}`, "", true, http.StatusBadRequest)
+	request(http.MethodPost, monitorPath+"/browse", `{}`, "", false, http.StatusUnauthorized)
 
 	if _, err := pool.Exec(ctx, `DELETE FROM devices WHERE id=$1`, created.ID); err != nil {
 		t.Fatal(err)

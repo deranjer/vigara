@@ -73,7 +73,7 @@ func TestApplyFreshDatabaseAndRestart(t *testing.T) {
 	if err := Apply(u); err != nil {
 		t.Fatal(err)
 	}
-	assertVersion(t, conn, 16, false)
+	assertVersion(t, conn, 17, false)
 	if _, err := conn.Exec(context.Background(), "INSERT INTO devices (display_name) VALUES ('keep across restart')"); err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestApplyFreshDatabaseAndRestart(t *testing.T) {
 	if err := conn.QueryRow(context.Background(), "SELECT count(*) FROM devices WHERE display_name = 'keep across restart'").Scan(&count); err != nil || count != 1 {
 		t.Fatalf("restart lost data: count=%d err=%v", count, err)
 	}
-	assertVersion(t, conn, 16, false)
+	assertVersion(t, conn, 17, false)
 }
 
 func TestInitialSchemaIsConsolidated(t *testing.T) {
@@ -92,7 +92,7 @@ func TestInitialSchemaIsConsolidated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 32 || entries[0].Name() != "000001_initial_schema.down.sql" || entries[1].Name() != "000001_initial_schema.up.sql" {
+	if len(entries) != 34 || entries[0].Name() != "000001_initial_schema.down.sql" || entries[1].Name() != "000001_initial_schema.up.sql" {
 		t.Fatalf("unexpected migration files: %v", entries)
 	}
 }
@@ -122,6 +122,13 @@ func TestInitialSchemaIncludesCurrentFeaturesAndSupportsReset(t *testing.T) {
 		t.Fatalf("authentication default=%q err=%v", mode, err)
 	}
 	// Remove later tables before exercising the original schema reset.
+	versionDown, err := files.ReadFile("000017_synology_snmp_version.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = conn.Exec(ctx, string(versionDown)); err != nil {
+		t.Fatal(err)
+	}
 	monitorDown, err := files.ReadFile("000016_synology_polling.down.sql")
 	if err != nil {
 		t.Fatal(err)
@@ -217,7 +224,7 @@ func TestInitialSchemaIncludesCurrentFeaturesAndSupportsReset(t *testing.T) {
 	if err = Apply(u); err != nil {
 		t.Fatalf("reinitialize: %v", err)
 	}
-	assertVersion(t, conn, 16, false)
+	assertVersion(t, conn, 17, false)
 }
 
 func TestResourceAccessUpgradesVersion14WithoutChangingExistingUsers(t *testing.T) {
@@ -248,7 +255,7 @@ func TestResourceAccessUpgradesVersion14WithoutChangingExistingUsers(t *testing.
 	if err := Apply(u); err != nil {
 		t.Fatal(err)
 	}
-	assertVersion(t, conn, 16, false)
+	assertVersion(t, conn, 17, false)
 	var role string
 	if err := conn.QueryRow(ctx, `SELECT role FROM users WHERE username='legacy'`).Scan(&role); err != nil || role != "viewer" {
 		t.Fatalf("existing user changed: role=%s err=%v", role, err)
@@ -278,7 +285,7 @@ func TestApplyConcurrentStarts(t *testing.T) {
 			t.Errorf("concurrent startup: %v", err)
 		}
 	}
-	assertVersion(t, conn, 16, false)
+	assertVersion(t, conn, 17, false)
 }
 
 func TestApplyRejectsFailedMigration(t *testing.T) {
@@ -329,7 +336,7 @@ func TestImportMigrationPreservesExistingGitSettings(t *testing.T) {
 	if err = Apply(u); err != nil {
 		t.Fatal(err)
 	}
-	assertVersion(t, conn, 16, false)
+	assertVersion(t, conn, 17, false)
 	var remote string
 	if err = conn.QueryRow(ctx, "SELECT remote FROM stack_git_settings WHERE singleton").Scan(&remote); err != nil || remote != "https://github.com/owner/existing.git" {
 		t.Fatal("upgrade lost Git setup", remote, err)
@@ -372,5 +379,44 @@ func TestSeriesFreshnessMigrationPreservesExistingRegistry(t *testing.T) {
 	if lastObserved.Before(started) || !legacy {
 		t.Fatalf("upgrade failed to preserve old series conservatively: %s legacy=%v", lastObserved, legacy)
 	}
+	assertVersion(t, conn, 17, false)
+}
+
+func TestSNMPVersionMigrationPreservesExistingMonitor(t *testing.T) {
+	u, conn := testDatabase(t)
+	previous := fstest.MapFS{}
+	entries, err := files.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.Name() >= "000017_synology_snmp_version" {
+			continue
+		}
+		data, err := files.ReadFile(entry.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		previous[entry.Name()] = &fstest.MapFile{Data: data}
+	}
+	if err := apply(previous, u); err != nil {
+		t.Fatal(err)
+	}
 	assertVersion(t, conn, 16, false)
+	ctx := context.Background()
+	var deviceID string
+	if err := conn.QueryRow(ctx, `INSERT INTO devices(display_name) VALUES('Existing v2c NAS') RETURNING id::text`).Scan(&deviceID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(ctx, `INSERT INTO synology_monitors(device_id,address,community) VALUES($1,'192.168.10.20',decode('1234','hex'))`, deviceID); err != nil {
+		t.Fatal(err)
+	}
+	if err := Apply(u); err != nil {
+		t.Fatal(err)
+	}
+	assertVersion(t, conn, 17, false)
+	var version, credential string
+	if err := conn.QueryRow(ctx, `SELECT snmp_version,encode(credentials,'hex') FROM synology_monitors WHERE device_id=$1`, deviceID).Scan(&version, &credential); err != nil || version != "2c" || credential != "1234" {
+		t.Fatalf("monitor did not survive migration: version=%q credential preserved=%v error=%v", version, credential == "1234", err)
+	}
 }

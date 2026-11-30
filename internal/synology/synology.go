@@ -27,6 +27,7 @@ type Config struct {
 	Enabled           bool
 	Target, Community string
 	Timeout           time.Duration
+	V3                *V3Credentials
 }
 type Metric struct {
 	Name   string
@@ -56,11 +57,11 @@ func New(cfg Config) (*Collector, error) {
 	if !cfg.Enabled {
 		return nil, nil
 	}
-	target, community := strings.TrimSpace(cfg.Target), cfg.Community
-	if target == "" || strings.TrimSpace(community) == "" {
-		return nil, errors.New("Synology SNMP target and community are required")
+	target := strings.TrimSpace(cfg.Target)
+	if target == "" {
+		return nil, errors.New("Synology SNMP target is required")
 	}
-	if len(target) > 253 || len(community) > 128 {
+	if len(target) > 253 {
 		return nil, errors.New("Synology SNMP configuration exceeds limits")
 	}
 	host, port, err := net.SplitHostPort(target)
@@ -75,7 +76,27 @@ func New(cfg Config) (*Collector, error) {
 	if timeout <= 0 || timeout > 2*time.Second {
 		timeout = 2 * time.Second
 	}
-	client := &goSNMPClient{config: &gosnmp.GoSNMP{Target: host, Port: uint16(portNum), Community: community, Version: gosnmp.Version2c, Timeout: timeout, Retries: 0, MaxOids: 16}}
+	params := &gosnmp.GoSNMP{Target: host, Port: uint16(portNum), Timeout: timeout, Retries: 0, MaxOids: 16}
+	if cfg.V3 != nil {
+		security, err := cfg.V3.securityParameters()
+		if err != nil {
+			return nil, err
+		}
+		if cfg.Community != "" {
+			return nil, errors.New("SNMPv3 credentials cannot include a community")
+		}
+		params.Version = gosnmp.Version3
+		params.MsgFlags = gosnmp.AuthPriv
+		params.SecurityModel = gosnmp.UserSecurityModel
+		params.SecurityParameters = security
+	} else {
+		if strings.TrimSpace(cfg.Community) == "" || len(cfg.Community) > 128 {
+			return nil, errors.New("invalid SNMP v2c community")
+		}
+		params.Version = gosnmp.Version2c
+		params.Community = cfg.Community
+	}
+	client := &goSNMPClient{config: params}
 	return &Collector{target: host, client: client, timeout: timeout}, nil
 }
 
@@ -258,6 +279,9 @@ func (c *goSNMPClient) connect(ctx context.Context) (*gosnmp.GoSNMP, error) {
 	}
 	s := *c.config
 	s.Context = ctx
+	if s.SecurityParameters != nil {
+		s.SecurityParameters = s.SecurityParameters.Copy()
+	}
 	if err := s.Connect(); err != nil {
 		return nil, err
 	}
