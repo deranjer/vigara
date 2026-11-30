@@ -148,6 +148,9 @@ var metricUnits = map[string]string{
 var dockerIDPattern = regexp.MustCompile(`^[a-f0-9]{12,128}$`)
 
 func validate(s protocol.TelemetrySnapshot, agentID string, now time.Time) error {
+	if s.Synology != nil {
+		return errors.New("Synology inventory is only available for server-polled monitors")
+	}
 	if s.ProtocolVersion != protocol.CurrentVersion || s.ID == "" || len(s.ID) > 128 || s.AgentID != agentID {
 		return errors.New("invalid identity")
 	}

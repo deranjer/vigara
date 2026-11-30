@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Alert, Button, Group, Modal, PasswordInput, Select, Stack, Table, Text, TextInput } from '@mantine/core'
 import type { Device } from './device-types'
 import { Panel } from './ui'
+import { upgradeStatus } from './synology-status'
 
 type SNMPVersion = '2c' | '3'
 
@@ -113,9 +114,13 @@ const diskDeployment: Record<number, string> = {
 
 export function SynologyOverview({ device }: { device: Device }) {
   const samples = device.latest?.metrics ?? []
+  const inventory = device.latest?.synology
   const system = samples.find((metric) => metric.name === 'synology_system_status')?.value
   const temperature = samples.find((metric) => metric.name === 'synology_temperature_celsius')?.value
-  const disks = new Map<string, { status?: number; temperature?: number }>()
+  const disks = new Map<string, { id?: string; model?: string; type?: string; serial?: string; osName?: string; status?: number; temperature?: number }>()
+  for (const disk of inventory?.disks ?? []) disks.set(disk.index, { ...disk })
+  const showDiskSerial = Array.from(disks.values()).some((disk) => !!disk.serial)
+  const upgrade = inventory?.upgradeStatus === undefined ? undefined : upgradeStatus[inventory.upgradeStatus]
   for (const metric of samples) {
     const index = metric.labels?.disk_index
     if (!index) continue
@@ -130,21 +135,36 @@ export function SynologyOverview({ device }: { device: Device }) {
       <Stack gap="sm">
         <Text size="sm" c="dimmed">{lastPoll ? 'Last poll · ' + new Date(lastPoll).toLocaleString() : 'Waiting for the first SNMP poll.'}</Text>
         {device.collectionErrors?.map(({ message }, index) => <Alert key={index} color="red">{message}</Alert>)}
+        {inventory && <Group gap="xl">
+          {inventory.model && <div><Text size="sm" c="dimmed">Model</Text><Text>{inventory.model}</Text></div>}
+          {inventory.serial && <div><Text size="sm" c="dimmed">NAS serial number</Text><Text>{inventory.serial}</Text></div>}
+          {inventory.dsmVersion && <div><Text size="sm" c="dimmed">DSM version</Text><Text>{inventory.dsmVersion}</Text></div>}
+          {upgrade && <div><Text size="sm" c="dimmed">DSM update</Text><Text>{upgrade}</Text></div>}
+        </Group>}
         <Group gap="xl">
           <div><Text size="sm" c="dimmed">System partition</Text><Text>{system === 1 ? 'Normal' : system === 2 ? 'Failed' : '—'}</Text></div>
           <div><Text size="sm" c="dimmed">NAS temperature</Text><Text>{temperature === undefined ? '—' : temperature + ' °C'}</Text></div>
+          {inventory?.cpuPercent !== undefined && <div><Text size="sm" c="dimmed">CPU utilization</Text><Text>{inventory.cpuPercent}%</Text></div>}
+          {inventory?.memoryPercent !== undefined && <div><Text size="sm" c="dimmed">Memory utilization</Text><Text>{inventory.memoryPercent}%</Text></div>}
         </Group>
       </Stack>
     </Panel>
     {!!disks.size && <Panel title="Disks">
+      <Table.ScrollContainer minWidth={620}>
       <Table>
-        <Table.Thead><Table.Tr><Table.Th>Disk index</Table.Th><Table.Th>Deployment status</Table.Th><Table.Th>Temperature</Table.Th></Table.Tr></Table.Thead>
+        <Table.Thead><Table.Tr><Table.Th>Drive</Table.Th><Table.Th>Model</Table.Th><Table.Th>Type</Table.Th>
+          {showDiskSerial && <Table.Th>Serial number</Table.Th>}<Table.Th>Deployment status</Table.Th><Table.Th>Temperature</Table.Th>
+        </Table.Tr></Table.Thead>
         <Table.Tbody>{Array.from(disks).sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })).map(([index, disk]) => <Table.Tr key={index}>
-          <Table.Td>{index}</Table.Td>
+          <Table.Td>{disk.id || disk.osName || 'Drive'}<Text size="xs" c="dimmed">Index {index}</Text></Table.Td>
+          <Table.Td>{disk.model || '—'}</Table.Td>
+          <Table.Td>{disk.type || '—'}</Table.Td>
+          {showDiskSerial && <Table.Td>{disk.serial || '—'}</Table.Td>}
           <Table.Td>{diskDeployment[disk.status ?? 0] ?? '—'}</Table.Td>
           <Table.Td>{disk.temperature === undefined ? '—' : disk.temperature + ' °C'}</Table.Td>
         </Table.Tr>)}</Table.Tbody>
       </Table>
+      </Table.ScrollContainer>
     </Panel>}
   </Stack>
 }

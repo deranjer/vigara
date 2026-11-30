@@ -109,10 +109,11 @@ func TestSynologyMonitorInventoryAndHistory(t *testing.T) {
 	observed := time.Now().UTC().Add(-2 * time.Minute)
 	recordSuccess(protocol.TelemetrySnapshot{
 		ID: "good-poll", ObservedAt: observed,
-		Metrics: []protocol.TelemetryMetric{{Name: "synology_temperature_celsius", Value: 42, Unit: "Cel", Labels: map[string]string{"nas_target": "192.168.1.23"}}},
+		Synology: &protocol.SynologyInventory{Model: "fixture-model", Disks: []protocol.SynologyDisk{{Index: "0", Type: "SATA"}}},
+		Metrics:  []protocol.TelemetryMetric{{Name: "synology_temperature_celsius", Value: 42, Unit: "Cel", Labels: map[string]string{"nas_target": "192.168.1.23"}}},
 	})
 	healthy := inventoryDevice()
-	if healthy.Status != "healthy" || healthy.LastSeenAt == nil {
+	if healthy.Status != "healthy" || healthy.LastSeenAt == nil || !strings.Contains(string(healthy.Latest), "fixture-model") {
 		t.Fatalf("successful poll did not make the NAS healthy: %+v", healthy)
 	}
 	// Start the real worker with a changed key. It must persist a safe error,
