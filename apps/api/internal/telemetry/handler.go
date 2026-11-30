@@ -145,6 +145,12 @@ var metricUnits = map[string]string{
 	"synology_disk_status": "1", "synology_disk_temperature_celsius": "Cel",
 }
 
+// MetricUnit returns the unit accepted for a telemetry measurement.
+func MetricUnit(name string) (string, bool) {
+	unit, ok := metricUnits[name]
+	return unit, ok
+}
+
 var dockerIDPattern = regexp.MustCompile(`^[a-f0-9]{12,128}$`)
 
 func validate(s protocol.TelemetrySnapshot, agentID string, now time.Time) error {
@@ -189,7 +195,7 @@ func validate(s protocol.TelemetrySnapshot, agentID string, now time.Time) error
 		}
 	}
 	for _, metric := range s.Metrics {
-		unit, ok := metricUnits[metric.Name]
+		unit, ok := MetricUnit(metric.Name)
 		if !ok || metric.Unit != unit || math.IsNaN(metric.Value) || math.IsInf(metric.Value, 0) || metric.Value < 0 {
 			return errors.New("invalid metric name, unit, or value")
 		}

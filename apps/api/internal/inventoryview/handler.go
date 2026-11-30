@@ -189,7 +189,11 @@ func (h *Handler) history(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	r = r.WithContext(ctx)
+	seriesCatalog := r.URL.Query().Get("catalog") == "series"
 	rangeName := r.URL.Query().Get("range")
+	if seriesCatalog && rangeName == "" {
+		rangeName = "24h"
+	}
 	ranges := map[string]time.Duration{"1h": time.Hour, "6h": 6 * time.Hour, "24h": 24 * time.Hour, "7d": 7 * 24 * time.Hour, "30d": 30 * 24 * time.Hour, "90d": 90 * 24 * time.Hour, "365d": 365 * 24 * time.Hour}
 	startRaw, endRaw := r.URL.Query().Get("start"), r.URL.Query().Get("end")
 	custom := startRaw != "" || endRaw != ""
@@ -279,6 +283,10 @@ func (h *Handler) history(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(metricNames) == 0 {
+		if seriesCatalog {
+			http.Error(w, "select at least one metric to list its series", 400)
+			return
+		}
 		writeJSON(w, History{Range: rangeName, WindowStart: windowStart, WindowEnd: windowEnd, Metrics: metrics, Series: []Series{}})
 		return
 	}
@@ -295,12 +303,33 @@ func (h *Handler) history(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if seriesCatalog {
+		h.historySeriesCatalog(w, r, deviceID, metricNames)
+		return
+	}
+	labels := r.URL.Query().Get("labels")
+	if labels != "" {
+		var values map[string]string
+		if len(metricNames) != 1 || len(labels) > 16*1024 || json.Unmarshal([]byte(labels), &values) != nil || values == nil || len(values) > 8 {
+			http.Error(w, "series labels require one metric and a label object", 400)
+			return
+		}
+		for key, value := range values {
+			if key == "" || len(key) > 64 || len(value) > 256 {
+				http.Error(w, "invalid series label", 400)
+				return
+			}
+		}
+		encoded, _ := json.Marshal(values)
+		labels = string(encoded)
+	}
 	// The registry bounds cardinality without scanning the raw JSON history.
 	// Reserve one point per series for a partial bucket at either edge.
 	var seriesCount int64
 	if err := h.pool.QueryRow(r.Context(), `SELECT count(*) FROM (SELECT DISTINCT s.metric_name,s.labels
 		FROM telemetry_metric_series s JOIN agent_identities i ON i.id=s.agent_id
-		WHERE i.device_id=$1 AND i.revoked_at IS NULL AND s.metric_name=ANY($2::text[]) AND s.last_observed_at >= $3) s`, deviceID, metricNames, windowStart).Scan(&seriesCount); err != nil {
+		WHERE i.device_id=$1 AND i.revoked_at IS NULL AND s.metric_name=ANY($2::text[]) AND s.last_observed_at >= $3
+			AND ($4='' OR s.labels=NULLIF($4,'')::jsonb)) s`, deviceID, metricNames, windowStart, labels).Scan(&seriesCount); err != nil {
 		http.Error(w, "could not load history", 500)
 		return
 	}
@@ -317,7 +346,7 @@ func (h *Handler) history(w http.ResponseWriter, r *http.Request) {
 	// hourly row is only used where no summarised raw sample overlaps it.
 	hourly := binSeconds >= 3600
 	var hasRollup bool
-	if err := h.pool.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM telemetry_metric_rollups r JOIN agent_identities i ON i.id=r.agent_id WHERE i.device_id=$1 AND i.revoked_at IS NULL AND r.bucket_start < $3 AND r.bucket_start + interval '1 hour' > $2 AND r.metric_name=ANY($4::text[]))`, deviceID, windowStart, windowEnd, metricNames).Scan(&hasRollup); err != nil {
+	if err := h.pool.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM telemetry_metric_rollups r JOIN agent_identities i ON i.id=r.agent_id WHERE i.device_id=$1 AND i.revoked_at IS NULL AND r.bucket_start < $3 AND r.bucket_start + interval '1 hour' > $2 AND r.metric_name=ANY($4::text[]) AND ($5='' OR r.labels=NULLIF($5,'')::jsonb))`, deviceID, windowStart, windowEnd, metricNames, labels).Scan(&hasRollup); err != nil {
 		http.Error(w, "could not load history", 500)
 		return
 	}
@@ -334,11 +363,11 @@ func (h *Handler) history(w http.ResponseWriter, r *http.Request) {
 		rollupFilter = " AND NOT EXISTS (SELECT 1 FROM rolled_hours h WHERE h.hour=r.bucket_start)"
 	}
 	rows, err := h.pool.Query(r.Context(), `WITH device_agents AS (SELECT id FROM agent_identities WHERE device_id=$1 AND revoked_at IS NULL)`+withRolledHours+`, raw AS (
-		SELECT t.observed_at AS at,m->>'name' name,COALESCE(m->>'unit',CASE m->>'name' WHEN 'cpu_used_percent' THEN '%' WHEN 'memory_available_bytes' THEN 'By' WHEN 'memory_total_bytes' THEN 'By' WHEN 'memory_used_percent' THEN '%' WHEN 'uptime_seconds' THEN 's' WHEN 'filesystem_total_bytes' THEN 'By' WHEN 'filesystem_free_bytes' THEN 'By' WHEN 'network_receive_bytes_per_second' THEN 'By/s' WHEN 'network_send_bytes_per_second' THEN 'By/s' WHEN 'disk_read_bytes_per_second' THEN 'By/s' WHEN 'disk_write_bytes_per_second' THEN 'By/s' ELSE '' END) unit,COALESCE(NULLIF(m->'labels','null'::jsonb),'{}'::jsonb) labels,(m->>'value')::double precision value,NULL::double precision min,NULL::double precision max,1::bigint samples,$4::bigint source_resolution
-	 FROM agent_telemetry t JOIN device_agents a ON a.id=t.agent_id CROSS JOIN LATERAL jsonb_array_elements(COALESCE(t.payload->'metrics','[]'::jsonb)) m WHERE t.observed_at >= $2 AND t.observed_at <= $3 AND m->>'name'=ANY($5::text[])`+rawFilter+`
-		UNION ALL SELECT r.bucket_start,r.metric_name,CASE r.metric_name WHEN 'cpu_used_percent' THEN '%' WHEN 'memory_available_bytes' THEN 'By' WHEN 'memory_total_bytes' THEN 'By' WHEN 'memory_used_percent' THEN '%' WHEN 'uptime_seconds' THEN 's' WHEN 'filesystem_total_bytes' THEN 'By' WHEN 'filesystem_free_bytes' THEN 'By' WHEN 'network_receive_bytes_per_second' THEN 'By/s' WHEN 'network_send_bytes_per_second' THEN 'By/s' WHEN 'disk_read_bytes_per_second' THEN 'By/s' WHEN 'disk_write_bytes_per_second' THEN 'By/s' WHEN 'docker_cpu_capacity_used_percent' THEN '%' WHEN 'docker_memory_usage_bytes' THEN 'By' WHEN 'docker_memory_limit_bytes' THEN 'By' WHEN 'docker_memory_used_percent' THEN '%' WHEN 'docker_network_receive_bytes_per_second' THEN 'By/s' WHEN 'docker_network_transmit_bytes_per_second' THEN 'By/s' ELSE '' END,r.labels,r.sum_value/r.sample_count,r.min_value,r.max_value,r.sample_count,3600::bigint FROM telemetry_metric_rollups r JOIN device_agents a ON a.id=r.agent_id WHERE r.bucket_start >= $2 AND r.bucket_start + interval '1 hour' <= $3 AND r.metric_name=ANY($5::text[])`+rollupFilter+`
-	), binned AS (SELECT CASE WHEN raw.source_resolution=3600 AND $4<3600 THEN raw.at ELSE GREATEST(date_bin(($4 * interval '1 second'),raw.at,$6::timestamptz),$2::timestamptz) END at,name,unit,labels,sum(value*samples)/sum(samples) value,min(COALESCE(min,value)) min,max(COALESCE(max,value)) max,sum(samples)::bigint samples,GREATEST(max(source_resolution),$4)::bigint source_resolution FROM raw GROUP BY 1,2,3,4)
-	SELECT at,name,unit,labels,value,min,max,samples,source_resolution FROM binned WHERE at <= $3 ORDER BY name,labels,at LIMIT 20001`, deviceID, windowStart, windowEnd, binSeconds, metricNames, binOrigin)
+		SELECT t.observed_at AS at,m->>'name' name,COALESCE(m->>'unit','') unit,COALESCE(NULLIF(m->'labels','null'::jsonb),'{}'::jsonb) labels,(m->>'value')::double precision value,NULL::double precision min,NULL::double precision max,1::bigint samples,$4::bigint source_resolution
+	 FROM agent_telemetry t JOIN device_agents a ON a.id=t.agent_id CROSS JOIN LATERAL jsonb_array_elements(COALESCE(t.payload->'metrics','[]'::jsonb)) m WHERE t.observed_at >= $2 AND t.observed_at <= $3 AND m->>'name'=ANY($5::text[]) AND ($7='' OR COALESCE(NULLIF(m->'labels','null'::jsonb),'{}'::jsonb)=NULLIF($7,'')::jsonb)`+rawFilter+`
+		UNION ALL SELECT r.bucket_start,r.metric_name,'',r.labels,r.sum_value/r.sample_count,r.min_value,r.max_value,r.sample_count,3600::bigint FROM telemetry_metric_rollups r JOIN device_agents a ON a.id=r.agent_id WHERE r.bucket_start >= $2 AND r.bucket_start + interval '1 hour' <= $3 AND r.metric_name=ANY($5::text[]) AND ($7='' OR r.labels=NULLIF($7,'')::jsonb)`+rollupFilter+`
+	), binned AS (SELECT CASE WHEN raw.source_resolution=3600 AND $4<3600 THEN raw.at ELSE GREATEST(date_bin(($4 * interval '1 second'),raw.at,$6::timestamptz),$2::timestamptz) END at,name,max(unit) unit,labels,sum(value*samples)/sum(samples) value,min(COALESCE(min,value)) min,max(COALESCE(max,value)) max,sum(samples)::bigint samples,GREATEST(max(source_resolution),$4)::bigint source_resolution FROM raw GROUP BY 1,2,4)
+	SELECT at,name,unit,labels,value,min,max,samples,source_resolution FROM binned WHERE at <= $3 ORDER BY name,labels,at LIMIT 20001`, deviceID, windowStart, windowEnd, binSeconds, metricNames, binOrigin, labels)
 	if err != nil {
 		http.Error(w, "could not load history", 500)
 		return
@@ -370,6 +399,9 @@ func (h *Handler) history(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "selected metrics produce too many label series; select fewer metrics", 422)
 				return
 			}
+			if knownUnit, ok := telemetry.MetricUnit(name); ok {
+				unit = knownUnit
+			}
 			s = &Series{Name: name, Unit: unit, Labels: labels, Points: []Point{}}
 			seriesMap[key] = s
 			ordered = append(ordered, s)
@@ -400,6 +432,51 @@ func (h *Handler) history(w http.ResponseWriter, r *http.Request) {
 		resolution = strconv.FormatInt(binSeconds/3600, 10) + "-hour chart summaries from retained hourly data; zoom in for finer detail"
 	}
 	writeJSON(w, History{Range: rangeName, WindowStart: windowStart, WindowEnd: windowEnd, Metrics: metrics, Series: out, ResolutionSeconds: effectiveResolution, Resolution: resolution})
+}
+
+// List label sets independently of the chart's series and point limits.
+func (h *Handler) historySeriesCatalog(w http.ResponseWriter, r *http.Request, deviceID string, metrics []string) {
+	rows, err := h.pool.Query(r.Context(), `
+		WITH agents AS (SELECT id FROM agent_identities WHERE device_id=$1 AND revoked_at IS NULL)
+		SELECT metric_name,labels FROM telemetry_metric_series s JOIN agents a ON a.id=s.agent_id
+		WHERE s.metric_name=ANY($2::text[])
+		UNION
+		SELECT metric.name,v.labels FROM agents a CROSS JOIN unnest($2::text[]) metric(name)
+		CROSS JOIN LATERAL (
+			WITH RECURSIVE variants AS (
+				(SELECT labels FROM telemetry_metric_rollups WHERE agent_id=a.id AND metric_name=metric.name ORDER BY labels LIMIT 1)
+				UNION ALL
+				SELECT (SELECT r.labels FROM telemetry_metric_rollups r
+					WHERE r.agent_id=a.id AND r.metric_name=metric.name AND r.labels>variants.labels ORDER BY r.labels LIMIT 1)
+				FROM variants WHERE variants.labels IS NOT NULL
+			) SELECT labels FROM variants WHERE labels IS NOT NULL
+		) v
+		UNION
+		SELECT m->>'name',COALESCE(NULLIF(m->'labels','null'::jsonb),'{}'::jsonb)
+		FROM agent_telemetry_latest t JOIN agents a ON a.id=t.agent_id
+		CROSS JOIN LATERAL jsonb_array_elements(COALESCE(t.payload->'metrics','[]'::jsonb)) m
+		WHERE m->>'name'=ANY($2::text[])
+		ORDER BY 1,2`, deviceID, metrics)
+	if err != nil {
+		http.Error(w, "could not load metric series", 500)
+		return
+	}
+	defer rows.Close()
+	series := []Series{}
+	for rows.Next() {
+		item := Series{Points: []Point{}}
+		if err := rows.Scan(&item.Name, &item.Labels); err != nil {
+			http.Error(w, "could not load metric series", 500)
+			return
+		}
+		item.Unit, _ = telemetry.MetricUnit(item.Name)
+		series = append(series, item)
+	}
+	if rows.Err() != nil {
+		http.Error(w, "could not load metric series", 500)
+		return
+	}
+	writeJSON(w, series)
 }
 
 // Storage keeps hourly detail for a year. Wide charts may combine hours to

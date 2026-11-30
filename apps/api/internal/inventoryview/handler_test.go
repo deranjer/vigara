@@ -1,6 +1,7 @@
 package inventoryview
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/deranjer/vigara/apps/api/internal/alerts"
 	"github.com/deranjer/vigara/apps/api/internal/auth"
 	"github.com/deranjer/vigara/apps/api/internal/db"
 	"github.com/deranjer/vigara/apps/api/internal/telemetry"
@@ -19,6 +21,93 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+func TestMetricExplorerCreatesAlertsForAnExactSeries(t *testing.T) {
+	pool := inventoryTestPool(t, "000010_alert_inbox.up.sql")
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `UPDATE alert_rules SET enabled=false`); err != nil {
+		t.Fatal(err)
+	}
+	service := auth.NewService(pool, db.New(pool))
+	session, err := service.CreateFirstUser(ctx, "inventory-admin", "Inventory Admin", "correct horse battery", "correct horse battery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	NewHandler(pool, service).Register(mux)
+	alerts.NewHandler(pool, service).Register(mux)
+	request := func(method, path string, body []byte, out any) {
+		t.Helper()
+		r := httptest.NewRequest(method, path, bytes.NewReader(body))
+		r.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: session.Token})
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s %s: %d %s", method, path, w.Code, w.Body)
+		}
+		if out != nil {
+			if err := json.Unmarshal(w.Body.Bytes(), out); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	var device, agent string
+	if err := pool.QueryRow(ctx, `INSERT INTO devices(display_name) VALUES('nas') RETURNING id::text`).Scan(&device); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO agent_identities(device_id,credential_hash,protocol_version) VALUES($1,decode(md5('nas-agent'),'hex'),'v1') RETURNING id::text`, device).Scan(&agent); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Add(-time.Minute)
+	const metric = "synology_disk_temperature_celsius"
+	if _, err := pool.Exec(ctx, `INSERT INTO telemetry_metric_series(agent_id,metric_name,labels)
+		SELECT $1,$2,jsonb_build_object('nas_target','nas:161','disk_index',disk::text) FROM generate_series(1,70) disk`, agent, metric); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO telemetry_metric_rollups(agent_id,metric_name,labels,bucket_start,sample_count,sum_value,min_value,max_value)
+		VALUES($1,$2,'{"nas_target":"nas:161","disk_index":"71"}',$3,1,56,56,56)`, agent, metric, now.Add(-48*time.Hour).Truncate(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	payload := `{"metrics":[
+		{"name":"synology_disk_temperature_celsius","unit":"Cel","value":61,"labels":{"nas_target":"nas:161","disk_index":"70"}},
+		{"name":"synology_disk_temperature_celsius","unit":"Cel","value":63,"labels":{"nas_target":"nas:161","disk_index":"1"}},
+		{"name":"cpu_used_percent","unit":"%","value":20},
+		{"name":"cpu_used_percent","unit":"%","value":99,"labels":{"core":"1"}}
+	]}`
+	if _, err := pool.Exec(ctx, `INSERT INTO agent_telemetry(agent_id,report_id,observed_at,payload) VALUES($1,'nas-report',$2,$3::jsonb)`, agent, now, payload); err != nil {
+		t.Fatal(err)
+	}
+	base := "/api/inventory/devices/" + device + "/history"
+	var catalog []Series
+	request(http.MethodGet, base+"?catalog=series&metric="+metric, nil, &catalog)
+	if len(catalog) != 71 || catalog[0].Unit != "Cel" {
+		t.Fatalf("expected all SNMP series, including the rollup-only disk, with Celsius units, got %d series", len(catalog))
+	}
+	labels := json.RawMessage(`{"nas_target":"nas:161","disk_index":"70"}`)
+	var chart History
+	request(http.MethodGet, base+"?range=24h&metric="+metric+"&labels="+url.QueryEscape(string(labels)), nil, &chart)
+	if len(chart.Series) != 1 || !bytes.Contains(chart.Series[0].Labels, []byte(`"70"`)) || len(chart.Series[0].Points) != 1 {
+		t.Fatalf("expected one chart series for disk 70, got %+v", chart.Series)
+	}
+	var diskRule alerts.Rule
+	request(http.MethodPost, "/api/alerts/rules", []byte(fmt.Sprintf(
+		`{"name":"Disk temperature","kind":"threshold","config":{"deviceId":%q,"metric":%q,"operator":"gte","threshold":60,"labels":%s,"exactLabels":true}}`,
+		device, metric, labels)), &diskRule)
+	request(http.MethodPut, "/api/alerts/rules/"+diskRule.ID, []byte(fmt.Sprintf(
+		`{"name":"Disk temperature","severity":"critical","config":{"deviceId":%q,"metric":%q,"operator":"gte","threshold":60,"labels":%s,"exactLabels":true}}`,
+		device, metric, labels)), &diskRule)
+	request(http.MethodPost, "/api/alerts/rules", []byte(fmt.Sprintf(
+		`{"name":"Host CPU","kind":"threshold","config":{"deviceId":%q,"metric":"cpu_used_percent","operator":"gte","threshold":90,"exactLabels":true}}`, device)), nil)
+	if err := alerts.Evaluate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	var incidents []alerts.Incident
+	request(http.MethodGet, "/api/alerts/incidents", nil, &incidents)
+	if len(incidents) != 1 || incidents[0].RuleID != diskRule.ID || incidents[0].Severity != "critical" ||
+		!bytes.Contains([]byte(incidents[0].Dimension), []byte(`"70"`)) {
+		t.Fatalf("expected only disk 70 to fire, got %+v", incidents)
+	}
+}
 
 func TestInventoryAndHistoryAreAuthenticatedBoundedAndPreserveGaps(t *testing.T) {
 	pool := inventoryTestPool(t)
@@ -283,7 +372,7 @@ func TestHistoryAfterRetentionCombinesRecentRawAndMultipleRollupBuckets(t *testi
 	}
 }
 
-func inventoryTestPool(t *testing.T) *pgxpool.Pool {
+func inventoryTestPool(t *testing.T, extraMigrations ...string) *pgxpool.Pool {
 	t.Helper()
 	databaseURL := os.Getenv("VIGIRA_TEST_DATABASE_URL")
 	if databaseURL == "" {
@@ -314,7 +403,8 @@ func inventoryTestPool(t *testing.T) *pgxpool.Pool {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	for _, name := range []string{"000001_initial_schema.up.sql", "000003_telemetry_series_freshness.up.sql", "000004_telemetry_delivery.up.sql", "000009_telemetry_rollup_flag.up.sql"} {
+	migrations := []string{"000001_initial_schema.up.sql", "000003_telemetry_series_freshness.up.sql", "000004_telemetry_delivery.up.sql", "000009_telemetry_rollup_flag.up.sql"}
+	for _, name := range append(migrations, extraMigrations...) {
 		migration, readErr := os.ReadFile(filepath.Join("..", "..", "migrations", name))
 		if readErr != nil {
 			t.Fatal(readErr)

@@ -1,3 +1,4 @@
+import { formatMetric, metricUnit } from './metric-utils'
 import { route, type Route } from './route'
 import type { StatusTone } from './status'
 
@@ -9,7 +10,7 @@ export type Incident = {
 }
 export type RuleConfig = {
   deviceId?: string; staleAfterSeconds?: number; metric?: string; operator?: string; threshold?: number; sustainSeconds?: number
-  graceSeconds?: number; labels?: Record<string, string>; policyKey?: string; intervalSeconds?: number
+  graceSeconds?: number; labels?: Record<string, string>; exactLabels?: boolean; policyKey?: string; intervalSeconds?: number
 }
 export type AlertRule = { id: string; name: string; kind: string; enabled: boolean; severity: Severity; config: RuleConfig; createdAt: string }
 export type TimelineItem = {
@@ -101,8 +102,11 @@ export function ruleCondition(rule: Pick<AlertRule, 'kind' | 'config'>): string 
   switch (rule.kind) {
     case 'device_unavailable': return `No check-in for ${seconds(c.staleAfterSeconds)}`
     case 'threshold': {
-      const value = c.metric?.endsWith('_bytes') ? bytes(c.threshold ?? 0) : `${c.threshold ?? 0}%`
-      return `${metricLabels[c.metric ?? ''] ?? c.metric} ${operatorWords[c.operator ?? ''] ?? c.operator} ${value}${c.sustainSeconds ? ` for ${seconds(c.sustainSeconds)}` : ''}`
+      const metric = c.metric ?? ''
+      const unit = metricUnit(metric)
+      const threshold = c.threshold ?? 0
+      const value = unit === 'By' && !c.exactLabels ? bytes(threshold) : unit === '%' ? `${threshold}%` : formatMetric(threshold, unit)
+      return `${metricLabels[metric] ?? metric.replaceAll('_', ' ')} ${operatorWords[c.operator ?? ''] ?? c.operator} ${value}${c.sustainSeconds ? ` for ${seconds(c.sustainSeconds)}` : ''}`
     }
     case 'backup_failure': return `Backup “${c.policyKey}” fails`
     case 'backup_overdue': return `No successful “${c.policyKey}” backup for ${seconds(c.intervalSeconds)}`
@@ -116,7 +120,10 @@ export function ruleCondition(rule: Pick<AlertRule, 'kind' | 'config'>): string 
 export function ruleScope(rule: Pick<AlertRule, 'kind' | 'config'>, deviceName: (id: string) => string): string {
   if (rule.kind === 'image_update') return 'Stacks with automatic updates'
   if (rule.kind === 'pinned_image') return 'Containers on a version tag'
-  return rule.config.deviceId ? deviceName(rule.config.deviceId) : 'All devices'
+  const device = rule.config.deviceId ? deviceName(rule.config.deviceId) : 'All devices'
+  if (rule.kind !== 'threshold') return device
+  const labels = Object.entries(rule.config.labels ?? {}).map(([key, value]) => `${key}=${value}`)
+  return [device, ...labels].join(' · ')
 }
 
 export const builtInRule = (kind: string) => kind === 'image_update' || kind === 'pinned_image'

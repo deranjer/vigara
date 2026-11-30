@@ -10,11 +10,13 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 	_ "time/tzdata"
 
 	"github.com/deranjer/vigara/apps/api/internal/auth"
+	"github.com/deranjer/vigara/apps/api/internal/telemetry"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -377,6 +379,7 @@ type Config struct {
 	SustainSeconds    int               `json:"sustainSeconds,omitempty"`
 	GraceSeconds      int               `json:"graceSeconds,omitempty"`
 	Labels            map[string]string `json:"labels,omitempty"`
+	ExactLabels       bool              `json:"exactLabels,omitempty"`
 	PolicyKey         string            `json:"policyKey,omitempty"`
 	IntervalSeconds   int               `json:"intervalSeconds,omitempty"`
 }
@@ -404,9 +407,12 @@ func validateRule(q ruleRequest) error {
 			return errors.New("staleAfterSeconds must be 30..604800")
 		}
 	case "threshold":
-		allowed := map[string]bool{"cpu_used_percent": true, "memory_used_percent": true, "filesystem_free_bytes": true, "filesystem_total_bytes": true, "memory_available_bytes": true}
-		if !allowed[c.Metric] || (c.Operator != "gt" && c.Operator != "gte" && c.Operator != "lt" && c.Operator != "lte") || c.Threshold < 0 || math.IsNaN(c.Threshold) || math.IsInf(c.Threshold, 0) || c.SustainSeconds < 0 || c.SustainSeconds > 86400 || c.SustainSeconds+c.GraceSeconds > 86400 || len(c.Labels) > 8 {
+		_, supported := telemetry.MetricUnit(c.Metric)
+		if !supported || (c.Operator != "gt" && c.Operator != "gte" && c.Operator != "lt" && c.Operator != "lte") || c.Threshold < 0 || math.IsNaN(c.Threshold) || math.IsInf(c.Threshold, 0) || c.SustainSeconds < 0 || c.SustainSeconds > 86400 || c.SustainSeconds+c.GraceSeconds > 86400 || len(c.Labels) > 8 {
 			return errors.New("threshold rule requires a supported metric, operator, non-negative finite threshold, sustainSeconds 0..86400, and at most 8 labels")
+		}
+		if c.ExactLabels && c.DeviceID == "" {
+			return errors.New("a series alert requires a device")
 		}
 		for k, v := range c.Labels {
 			if k == "" || len(k) > 64 || len(v) > 256 {
@@ -906,7 +912,17 @@ func evalThreshold(ctx context.Context, tx pgx.Tx, r Rule, now time.Time) error 
 		labelFilter = []byte(`{}`)
 	}
 	lookback := r.Config.SustainSeconds + r.Config.GraceSeconds + 420
-	rows, e := tx.Query(ctx, `SELECT i.device_id::text,dv.display_name,t.observed_at,(m->>'value')::double precision,COALESCE(NULLIF(m->'labels','null'::jsonb),'{}'::jsonb) FROM agent_telemetry t JOIN agent_identities i ON i.id=t.agent_id JOIN devices dv ON dv.id=i.device_id CROSS JOIN LATERAL jsonb_array_elements(COALESCE(t.payload->'metrics','[]'::jsonb)) m WHERE i.revoked_at IS NULL AND ($1='' OR i.device_id::text=$1) AND t.observed_at>now()-make_interval(secs=>$3) AND m->>'name'=$2 AND COALESCE(NULLIF(m->'labels','null'::jsonb),'{}'::jsonb) @> $4::jsonb ORDER BY t.observed_at DESC,t.agent_id,t.report_id DESC LIMIT 100001`, r.Config.DeviceID, r.Config.Metric, lookback, labelFilter)
+	rows, e := tx.Query(ctx, `
+		SELECT i.device_id::text,dv.display_name,t.observed_at,(m->>'value')::double precision,series.labels
+		FROM agent_telemetry t
+		JOIN agent_identities i ON i.id=t.agent_id
+		JOIN devices dv ON dv.id=i.device_id
+		CROSS JOIN LATERAL jsonb_array_elements(COALESCE(t.payload->'metrics','[]'::jsonb)) m
+		CROSS JOIN LATERAL (SELECT COALESCE(NULLIF(m->'labels','null'::jsonb),'{}'::jsonb) AS labels) series
+		WHERE i.revoked_at IS NULL AND ($1='' OR i.device_id::text=$1)
+			AND t.observed_at>now()-make_interval(secs=>$3) AND m->>'name'=$2
+			AND CASE WHEN $5::boolean THEN series.labels = $4::jsonb ELSE series.labels @> $4::jsonb END
+		ORDER BY t.observed_at DESC,t.agent_id,t.report_id DESC LIMIT 100001`, r.Config.DeviceID, r.Config.Metric, lookback, labelFilter, r.Config.ExactLabels)
 	if e != nil {
 		return e
 	}
@@ -1126,11 +1142,33 @@ func thresholdSummary(c Config, value float64, mount, device string) string {
 	if mount != "" {
 		name += " on " + mount
 	}
-	format := func(v float64) string {
-		if strings.HasSuffix(c.Metric, "_bytes") {
-			return humanBytes(v)
+	if c.ExactLabels {
+		var dimensions []string
+		for key, label := range c.Labels {
+			if key != "mount_path" {
+				dimensions = append(dimensions, key+"="+label)
+			}
 		}
-		return strings.TrimSuffix(fmt.Sprintf("%.1f", v), ".0") + "%"
+		sort.Strings(dimensions)
+		if len(dimensions) > 0 {
+			name += " (" + strings.Join(dimensions, ", ") + ")"
+		}
+	}
+	format := func(v float64) string {
+		unit, _ := telemetry.MetricUnit(c.Metric)
+		switch unit {
+		case "By":
+			return humanBytes(v)
+		case "%":
+			return fmt.Sprintf("%g%%", math.Round(v*10)/10)
+		case "By/s":
+			return humanBytes(v) + "/s"
+		case "Cel":
+			unit = "°C"
+		case "1":
+			unit = ""
+		}
+		return strings.TrimSpace(fmt.Sprintf("%g %s", v, unit))
 	}
 	if device != "" {
 		name += " on " + device
