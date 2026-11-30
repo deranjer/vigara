@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Card, Checkbox, Group, NativeSelect, Stack, Text, Textarea, TextInput, Title } from '@mantine/core'
+import { isEncryptedEnvironmentFile } from './stack-environment-utils'
 
 type Source = { version: number; digest: string }
 type Encrypted = { path: string; ciphertext: string; manifest: string }
@@ -15,7 +16,7 @@ type Props = {
 // Plaintext lives only in this short-lived form. It never enters the stack
 // draft, query cache, Monaco model, local/session storage or URL.
 export function SecretEditor({ id, files, busy, persistDraft, onBusy, onEncrypted }: Props) {
-  const [path, setPath] = useState(() => Object.keys(files).find((file) => file.endsWith('.age') || file.endsWith('.sops')) || 'secrets/runtime.env.age')
+  const [path, setPath] = useState(() => Object.keys(files).find(isEncryptedEnvironmentFile) || 'secrets/runtime.env.age')
   const [value, setValue] = useState('')
   const [editing, setEditing] = useState(false)
   const [source, setSource] = useState<Source | null>(null)
@@ -148,7 +149,7 @@ export function SecretEditor({ id, files, busy, persistDraft, onBusy, onEncrypte
     <Text size="sm" c="dimmed">New stacks set up age encryption automatically on first use; their device must be online and updated for setup. They reuse this installation’s recovery key. After first encryption, download a copy and save it securely outside this server.</Text>
     <Button component="a" href="/api/stacks/imports/recovery" download variant="subtle" disabled={busy || !Object.keys(files).some((file) => file.endsWith('.age'))}>Download recovery key</Button>
     <TextInput label="Encrypted file path" value={path} disabled={busy} onChange={(event) => { hide(); setPath(event.currentTarget.value) }} autoComplete="off" />
-    <Group gap="xs">{Object.keys(files).filter((file) => file.endsWith('.age') || file.endsWith('.sops')).map((file) => <Button key={file} size="compact-xs" variant={file === path ? 'light' : 'subtle'} disabled={busy} onClick={() => { hide(); setPath(file) }}>{file}</Button>)}</Group>
+    <Group gap="xs">{Object.keys(files).filter(isEncryptedEnvironmentFile).map((file) => <Button key={file} size="compact-xs" variant={file === path ? 'light' : 'subtle'} disabled={busy} onClick={() => { hide(); setPath(file) }}>{file}</Button>)}</Group>
     {error && <Alert color="red">{error}</Alert>}
     {notice && <Alert color="green">{notice}</Alert>}
     <Group align="flex-end" gap="xs">

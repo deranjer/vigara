@@ -30,6 +30,8 @@ func TestRuleValidation(t *testing.T) {
 	}{
 		{"device threshold", ruleRequest{Name: "offline", Kind: "device_unavailable", Config: Config{StaleAfterSeconds: 30}}, true},
 		{"threshold", ruleRequest{Name: "cpu", Kind: "threshold", Config: Config{Metric: "cpu_used_percent", Operator: "gte", Threshold: 90, SustainSeconds: 60}}, true},
+		{"SNMP disk series", ruleRequest{Name: "disk", Kind: "threshold", Config: Config{DeviceID: "00000000-0000-0000-0000-000000000001", Metric: "synology_disk_temperature_celsius", Operator: "gte", Threshold: 55, Labels: map[string]string{"nas_target": "nas:161", "disk_index": "1"}, ExactLabels: true}}, true},
+		{"series without device", ruleRequest{Name: "cpu", Kind: "threshold", Config: Config{Metric: "cpu_used_percent", Operator: "gte", Threshold: 90, ExactLabels: true}}, false},
 		{"nan", ruleRequest{Name: "bad", Kind: "threshold", Config: Config{Metric: "cpu_used_percent", Operator: "gte", Threshold: math.NaN()}}, false},
 		{"backup without policy", ruleRequest{Name: "backup", Kind: "backup_overdue", Config: Config{IntervalSeconds: 3600}}, false},
 	}

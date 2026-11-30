@@ -49,9 +49,11 @@ function pullBlocker(stack: StackSummary) {
   return null
 }
 
-function Labels({ labels, stack }: { labels: StackLabel[]; stack: StackSummary }) {
+function Labels({ labels, stack, onDraft }: { labels: StackLabel[]; stack: StackSummary; onDraft: (id: string) => void }) {
   if (!labels.length) return <span className="vg-dim">{stackStatus(stack) === 'Deployed' ? 'Deployed' : stackStatus(stack)}</span>
-  return <span className="vg-chips">{labels.map((label) => <span key={label.key} className="vg-pill" data-tone={label.tone} title={label.detail}>{label.text}</span>)}</span>
+  return <span className="vg-chips">{labels.map((label) => label.key === 'draft'
+    ? <UnstyledButton key={label.key} className="vg-pill vg-draft-link" data-tone={label.tone} title={label.detail} aria-label={`View draft changes for ${stack.name || stack.id}`} onClick={(event) => { event.stopPropagation(); onDraft(stack.id) }}>View draft</UnstyledButton>
+    : <span key={label.key} className="vg-pill" data-tone={label.tone} title={label.detail}>{label.text}</span>)}</span>
 }
 
 function Services({ stack, hosts }: { stack: StackSummary; hosts: StackHost[] }) {
@@ -81,7 +83,7 @@ function ViewInBrowser({ stack, hosts }: { stack: StackSummary; hosts: StackHost
 }
 
 /** The list of Compose stacks: what differs about each one stands out, the rest stays quiet. */
-export function StackList({ onOpen, onPull, role }: { onOpen: (id: string) => void; onPull: (id: string) => void; role: string }) {
+export function StackList({ onOpen, onDraft, onPull, role }: { onOpen: (id: string) => void; onDraft: (id: string) => void; onPull: (id: string) => void; role: string }) {
   const [listing, setListing] = useState<Listing | null>(null)
   const [hosts, setHosts] = useState<StackHost[]>([])
   const [updates, setUpdates] = useState<Set<string>>(() => new Set())
@@ -225,7 +227,7 @@ export function StackList({ onOpen, onPull, role }: { onOpen: (id: string) => vo
         : layout === 'cards' ? <SimpleGrid cols={{ base: 1, sm: 2, xl: 3 }}>{rows.map(({ stack, labels }) => <Card key={stack.id} withBorder padding="md" className="vg-stack-card">
           <UnstyledButton className="vg-row-link" onClick={() => onOpen(stack.id)}><Text fw={600}>{stack.name || stack.id}</Text></UnstyledButton>
           {stack.projectName !== stack.id && <Text size="xs" c="dimmed">project {stack.projectName}</Text>}
-          <div className="vg-stack-card-status"><Services stack={stack} hosts={hosts} /><Labels labels={labels} stack={stack} /></div>
+          <div className="vg-stack-card-status"><Services stack={stack} hosts={hosts} /><Labels labels={labels} stack={stack} onDraft={onDraft} /></div>
           <Text size="xs" c="dimmed">{[showDevice && deviceLabel(stack), deployedAt(stack) ? `deployed ${relativeTime(deployedAt(stack))}` : 'never deployed', stack.commit && stack.commit.slice(0, 7)].filter(Boolean).join(' · ')}</Text>
           <div className="vg-stack-card-actions">{rowActions(stack, true)}</div>
         </Card>)}</SimpleGrid>
@@ -234,7 +236,7 @@ export function StackList({ onOpen, onPull, role }: { onOpen: (id: string) => vo
           <Table.Tbody>{rows.map(({ stack, labels }) => <Table.Tr key={stack.id} className="vg-click-row" onClick={() => onOpen(stack.id)}>
             <Table.Td><UnstyledButton className="vg-row-link" onClick={(event) => { event.stopPropagation(); onOpen(stack.id) }}><b>{stack.name || stack.id}</b></UnstyledButton>{stack.projectName !== stack.id && <Text size="xs" c="dimmed">project {stack.projectName}</Text>}</Table.Td>
             <Table.Td className="vg-nowrap"><Services stack={stack} hosts={hosts} /></Table.Td>
-            <Table.Td><Labels labels={labels} stack={stack} /></Table.Td>
+            <Table.Td><Labels labels={labels} stack={stack} onDraft={onDraft} /></Table.Td>
             {showDevice && <Table.Td className="vg-dim vg-nowrap">{deviceLabel(stack)}</Table.Td>}
             <Table.Td className="vg-dim vg-nowrap" title={deployedAt(stack) ? new Date(deployedAt(stack) as string).toLocaleString() : undefined}>{deployedAt(stack) ? relativeTime(deployedAt(stack)) : '—'}</Table.Td>
             <Table.Td>{stack.commit ? <span className="vg-mono vg-dim">{stack.commit.slice(0, 7)}</span> : <span className="vg-dim">—</span>}</Table.Td>

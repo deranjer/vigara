@@ -16,7 +16,14 @@ describe('stack draft comparison', () => {
   it('preserves whitespace-only changes and missing trailing newlines', () => {
     expect(stackFileChanges({ 'config': '  value\n' }, { 'config': 'value' })[0]).toMatchObject({ status: 'Changed', original: '  value\n', value: 'value' })
   })
-  it('reports encrypted file changes without exposing their contents', () => {
-    expect(stackFileChanges({ 'env.sops': 'old-secret' }, { 'env.sops': 'new-secret' })[0]).toEqual({ path: 'env.sops', status: 'Changed', encrypted: true, original: '', value: '' })
+  it.each(['.age', '.sops'])('reports %s file changes without exposing their contents', (extension) => {
+    const path = `secrets/runtime.env${extension}`
+    const saved = { [path]: 'old-ciphertext' }
+    const draft = { [path]: 'new-ciphertext' }
+    const hidden = { path, encrypted: true, original: '', value: '' }
+    expect(stackFileChanges(saved, draft)).toEqual([{ ...hidden, status: 'Changed' }])
+    expect(stackFileChanges({}, draft)).toEqual([{ ...hidden, status: 'Added' }])
+    expect(stackFileChanges(saved, {})).toEqual([{ ...hidden, status: 'Removed' }])
+    expect(stackFileChanges(saved, saved)).toEqual([{ ...hidden, status: 'Unchanged' }])
   })
 })

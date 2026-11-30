@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ActionIcon, Alert, Button, Group, Loader, Menu, Modal, NumberInput, Select, Stack, Switch, Table, Tabs, Text, Textarea, TextInput, Title, Tooltip, UnstyledButton } from '@mantine/core'
-import { IconBellOff, IconCheck, IconChevronDown, IconNote, IconPlus, IconTrash } from '@tabler/icons-react'
+import { IconBellOff, IconBellPlus, IconCheck, IconChevronDown, IconNote, IconPlus, IconTrash } from '@tabler/icons-react'
 import {
   alertsChangedEvent, bucketOf, builtInRule, duration, inboxTabs, incidentDevice, incidentTarget, metricLabels, ruleCondition, ruleScope, severityTone, timelineText,
   type AlertRule, type Bucket, type FleetWindow, type Incident, type InboxTab, type RuleConfig, type Severity, type TimelineItem,
 } from './alerts-utils'
+import { AlertMetricExplorer } from './device-metrics'
+import { loadAllDevices, type Device } from './device-types'
+import { MetricAlert } from './metric-alert'
+import { metricUnit } from './metric-utils'
 import { relativeTime } from './overview-utils'
 import { route, type Route } from './route'
 import { StatusText } from './status'
 import { Panel } from './ui'
-
-type Device = { id: string; name: string }
 
 async function call<T = void>(method: string, path: string, body?: unknown): Promise<T> {
   const response = await fetch(path, { method, credentials: 'same-origin', headers: body === undefined ? undefined : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
@@ -18,11 +20,12 @@ async function call<T = void>(method: string, path: string, body?: unknown): Pro
   return (response.status === 204 ? undefined : await response.json()) as T
 }
 
-type Data = { incidents: Incident[] | null; rules: AlertRule[] | null; timeline: TimelineItem[] | null; windows: FleetWindow[] | null; devices: Device[] }
+type Data = { incidents: Incident[] | null; rules: AlertRule[] | null; timeline: TimelineItem[] | null; windows: FleetWindow[] | null; devices: Device[] | null }
 
 function useAlertData(refresh: number) {
-  const [data, setData] = useState<Data>({ incidents: null, rules: null, timeline: null, windows: null, devices: [] })
+  const [data, setData] = useState<Data>({ incidents: null, rules: null, timeline: null, windows: null, devices: null })
   const [error, setError] = useState('')
+  const [deviceError, setDeviceError] = useState('')
   useEffect(() => {
     let active = true
     const set = <K extends keyof Data>(key: K) => (value: Data[K]) => { if (active) setData((current) => ({ ...current, [key]: value })) }
@@ -32,13 +35,14 @@ function useAlertData(refresh: number) {
       void call<AlertRule[]>('GET', '/api/alerts/rules').then(set('rules')).catch(fail)
       void call<TimelineItem[]>('GET', '/api/alerts/timeline').then(set('timeline')).catch(fail)
       void call<FleetWindow[]>('GET', '/api/alerts/maintenance').then(set('windows')).catch(fail)
-      void call<{ devices: { id: string; name: string }[] }>('GET', '/api/inventory/devices?limit=100&offset=0').then((v) => set('devices')(v.devices.map((d) => ({ id: d.id, name: d.name })))).catch(() => undefined)
+      void loadAllDevices().then((devices) => { set('devices')(devices); if (active) setDeviceError('') })
+        .catch((cause: unknown) => { if (active) setDeviceError(cause instanceof Error ? cause.message : 'Devices could not be loaded.') })
     }
     load()
     const timer = window.setInterval(load, 30_000)
     return () => { active = false; window.clearInterval(timer) }
   }, [refresh])
-  return { data, error, setData }
+  return { data, error, deviceError }
 }
 
 const tabLabels: Record<InboxTab, string> = { open: 'Open', acknowledged: 'Acknowledged', muted: 'Muted', events: 'Events', rules: 'Rules' }
@@ -46,10 +50,10 @@ const emptyText: Record<Bucket, string> = { open: 'Nothing needs you right now.'
 
 /** The alert inbox: open, acknowledged and muted alerts, what happened, and the rules that raise them. */
 export function Alerts({ route: current, onNavigate }: { route: Route; onNavigate: (route: Route) => void }) {
-  const tab: InboxTab = inboxTabs.find((t) => t === current.id) ?? 'open'
+  const tab = current.id === 'explore' ? 'explore' : inboxTabs.find((t) => t === current.id) ?? 'open'
   const [refresh, setRefresh] = useState(0)
   const reload = useCallback(() => setRefresh((n) => n + 1), [])
-  const { data, error } = useAlertData(refresh)
+  const { data, error, deviceError } = useAlertData(refresh)
   const [actionError, setActionError] = useState('')
   const now = Date.now()
   const buckets = useMemo(() => {
@@ -59,7 +63,9 @@ export function Alerts({ route: current, onNavigate }: { route: Route; onNavigat
     for (const list of Object.values(out)) list.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === 'critical' ? -1 : 1) || new Date(a.startedAt).getTime() - new Date(b.startedAt).getTime())
     return out
   }, [data.incidents, now])
-  const deviceName = useCallback((id: string) => data.devices.find((d) => d.id === id)?.name ?? 'Unknown device', [data.devices])
+  const deviceName = useCallback((id: string) => data.devices?.find((d) => d.id === id)?.name ?? 'Unknown device', [data.devices])
+  const explore = () => onNavigate(route('alerts', 'explore'))
+  const selectedDevice = data.devices?.find((device) => device.id === current.sub)
   const act = (work: Promise<unknown>) => { setActionError(''); void work.then(() => { reload(); window.dispatchEvent(new Event(alertsChangedEvent)) }).catch((cause: unknown) => setActionError(cause instanceof Error ? cause.message : 'That did not work.')) }
   const count: Partial<Record<InboxTab, number>> = { open: buckets.open.length, acknowledged: buckets.acknowledged.length, muted: buckets.muted.length, rules: data.rules?.length }
   const meta = tab === 'rules'
@@ -69,14 +75,22 @@ export function Alerts({ route: current, onNavigate }: { route: Route; onNavigat
   return <Stack gap="lg" className="vg-page">
     <div className="vg-device-head">
       <div><Title order={1}>Alerts</Title><div className="vg-meta-row"><span>{data.incidents ? meta : 'Loading…'}</span></div></div>
+      {tab !== 'rules' && tab !== 'explore' && <Button leftSection={<IconBellPlus size={16} />} onClick={explore}>New metric alert</Button>}
     </div>
     {(error || actionError) && <Alert color="red" withCloseButton={!!actionError} onClose={() => setActionError('')}>{actionError || error}</Alert>}
     <Tabs value={tab} onChange={(value) => onNavigate(route('alerts', value === 'open' ? null : value))} className="vg-alert-tabs">
-      <Tabs.List>{inboxTabs.map((t) => <Tabs.Tab key={t} value={t}>{tabLabels[t]}{count[t] ? <span className="vg-tab-count">{count[t]}</span> : null}</Tabs.Tab>)}</Tabs.List>
+      <Tabs.List>{inboxTabs.map((t) => <Tabs.Tab key={t} value={t}>{tabLabels[t]}{count[t] ? <span className="vg-tab-count">{count[t]}</span> : null}</Tabs.Tab>)}<Tabs.Tab value="explore">Metric explorer</Tabs.Tab></Tabs.List>
     </Tabs>
-    {!data.incidents && !error ? <Group justify="center" p="xl"><Loader size="sm" /></Group>
+    {tab === 'explore' ? <>
+      {deviceError && <Alert color="red" title="Devices could not be loaded">{deviceError} <Button size="xs" variant="subtle" onClick={reload}>Retry</Button></Alert>}
+      <Select label="Device" placeholder={!data.devices && !deviceError ? 'Loading devices…' : 'Find a device'}
+        searchable clearable value={selectedDevice?.id ?? null} data={data.devices?.map((device) => ({ value: device.id, label: device.name })) ?? []}
+        onChange={(id) => onNavigate(route('alerts', 'explore', id))} nothingFoundMessage="No matching devices" maw={440} />
+      {selectedDevice ? <AlertMetricExplorer key={selectedDevice.id} device={selectedDevice} onAlertSaved={reload} />
+        : data.devices && <Panel><Text size="sm" c="dimmed">{data.devices.length ? 'Choose a device to view its recorded metrics and create an alert.' : 'No devices are available to explore.'}</Text></Panel>}
+    </> : !data.incidents && !error ? <Group justify="center" p="xl"><Loader size="sm" /></Group>
       : tab === 'events' ? <EventList items={data.timeline} deviceName={deviceName} onNavigate={onNavigate} />
-      : tab === 'rules' ? <RulesTab rules={data.rules} windows={data.windows} devices={data.devices} deviceName={deviceName} act={act} />
+      : tab === 'rules' ? <RulesTab rules={data.rules} windows={data.windows} devices={data.devices ?? []} deviceName={deviceName} act={act} onExplore={explore} reload={reload} />
       : <Panel flush>
         {buckets[tab].length === 0 ? <Text c="dimmed" ta="center" p="xl" size="sm">{emptyText[tab]}</Text>
           : buckets[tab].map((incident) => <AlertRow key={incident.id} incident={incident} bucket={tab} now={now} deviceName={deviceName} act={act} onNavigate={onNavigate} />)}
@@ -142,11 +156,16 @@ function EventList({ items, deviceName, onNavigate }: { items: TimelineItem[] | 
   </Panel>
 }
 
-function RulesTab({ rules, windows, devices, deviceName, act }: { rules: AlertRule[] | null; windows: FleetWindow[] | null; devices: Device[]; deviceName: (id: string) => string; act: (work: Promise<unknown>) => void }) {
+function RulesTab({ rules, windows, devices, deviceName, act, onExplore, reload }: {
+  rules: AlertRule[] | null; windows: FleetWindow[] | null; devices: Device[]; deviceName: (id: string) => string; act: (work: Promise<unknown>) => void; onExplore: () => void; reload: () => void
+}) {
   const [editing, setEditing] = useState<AlertRule | 'new' | null>(null)
   const [addingWindow, setAddingWindow] = useState(false)
   return <Stack gap="lg">
-    <Panel title="Rules" actions={<Button size="xs" leftSection={<IconPlus size={14} />} onClick={() => setEditing('new')}>New rule</Button>} flush>
+    <Panel title="Rules" actions={<>
+      <Button size="xs" variant="default" leftSection={<IconPlus size={14} />} onClick={() => setEditing('new')}>New event rule</Button>
+      <Button size="xs" leftSection={<IconBellPlus size={14} />} onClick={onExplore}>New metric alert</Button>
+    </>} flush>
       {!rules ? <Group justify="center" p="xl"><Loader size="sm" /></Group> : <div className="table-scroll"><Table verticalSpacing="sm" highlightOnHover className="vg-rule-table">
         <Table.Thead><Table.Tr><Table.Th>Rule</Table.Th><Table.Th className="vg-wide">Applies to</Table.Th><Table.Th className="vg-wide">Condition</Table.Th><Table.Th>Severity</Table.Th><Table.Th className="vg-num">On</Table.Th></Table.Tr></Table.Thead>
         <Table.Tbody>{rules.map((rule) => <Table.Tr key={rule.id} className="vg-click-row" onClick={() => setEditing(rule)}>
@@ -167,14 +186,17 @@ function RulesTab({ rules, windows, devices, deviceName, act }: { rules: AlertRu
           <Table.Td className="vg-num"><ActionIcon variant="subtle" color="red" aria-label={`Remove maintenance window on ${w.deviceName}`} onClick={() => act(call('DELETE', `/api/devices/${w.deviceId}/maintenance/${w.id}`))}><IconTrash size={15} /></ActionIcon></Table.Td>
         </Table.Tr>)}</Table.Tbody></Table>}
     </Panel>
-    {editing && <RuleEditor rule={editing === 'new' ? null : editing} devices={devices} onClose={() => setEditing(null)} act={act} />}
+    {editing && (editing !== 'new' && editing.kind === 'threshold' && editing.config.exactLabels && editing.config.deviceId && editing.config.metric
+      ? <MetricAlert rule={editing} device={{ id: editing.config.deviceId, name: deviceName(editing.config.deviceId) }}
+          metric={{ name: editing.config.metric, unit: metricUnit(editing.config.metric), labels: editing.config.labels }}
+          onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload() }} />
+      : <RuleEditor rule={editing === 'new' ? null : editing} devices={devices} onClose={() => setEditing(null)} act={act} />)}
     {addingWindow && <WindowEditor devices={devices} onClose={() => setAddingWindow(false)} act={act} />}
   </Stack>
 }
 
 const kindOptions = [
   { value: 'device_unavailable', label: 'Device stops checking in' },
-  { value: 'threshold', label: 'A metric crosses a threshold' },
   { value: 'backup_failure', label: 'A backup fails' },
   { value: 'backup_overdue', label: 'A backup is overdue' },
 ]
@@ -194,7 +216,7 @@ function RuleEditor({ rule, devices, onClose, act }: { rule: AlertRule | null; d
   const changeKind = (value: string | null) => {
     if (!value) return
     setKind(value)
-    setConfig(value === 'device_unavailable' ? { staleAfterSeconds: 120 } : value === 'threshold' ? { metric: 'cpu_used_percent', operator: 'gte', threshold: 90, sustainSeconds: 600 } : value === 'backup_overdue' ? { intervalSeconds: 86400 } : {})
+    setConfig(value === 'device_unavailable' ? { staleAfterSeconds: 120 } : value === 'backup_overdue' ? { intervalSeconds: 86400 } : {})
   }
   const backup = kind === 'backup_failure' || kind === 'backup_overdue'
   return <Modal opened onClose={onClose} title={rule ? `Edit ${rule.name}` : 'New alert rule'} size="md">

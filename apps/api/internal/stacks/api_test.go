@@ -190,6 +190,9 @@ func TestSaveDeployPinnedRevisionAndRecoverUnknown(t *testing.T) {
 	if w.Code != 202 {
 		t.Fatalf("deploy %d %s", w.Code, w.Body)
 	}
+	if w = call("GET", "/api/stacks/demo/deployed-snapshot", nil); w.Code != 200 || strings.TrimSpace(w.Body.String()) != "null" {
+		t.Fatalf("queued job must not supply the deployed baseline: %d %s", w.Code, w.Body)
+	}
 	if w = call("POST", "/api/stacks/demo/deploy", map[string]any{"commit": saved.Commit, "token": strings.Repeat("d", 64)}); w.Code != 409 {
 		t.Fatalf("concurrent deployment accepted: %d", w.Code)
 	}
@@ -209,6 +212,11 @@ func TestSaveDeployPinnedRevisionAndRecoverUnknown(t *testing.T) {
 	var status string
 	if e = pool.QueryRow(ctx, "SELECT status FROM stack_deployments").Scan(&status); e != nil || status != "succeeded" {
 		t.Fatalf("job %s %v", status, e)
+	}
+	w = call("GET", "/api/stacks/demo/deployed-snapshot", nil)
+	var baseline stack.Snapshot
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &baseline) != nil || baseline.Commit != saved.Commit || baseline.Files["compose.yaml"] != hub.deployed[0].Job.Snapshot.Files["compose.yaml"] {
+		t.Fatalf("comparison must use the deployed snapshot after a newer Git save: %d %s", w.Code, w.Body)
 	}
 	job := hub.deployed[0].Job.ID
 	if _, e = pool.Exec(ctx, "UPDATE stack_deployments SET status='running',finished_at=NULL WHERE id=$1", job); e != nil {
@@ -233,7 +241,7 @@ func TestStacksRequireDeployPermission(t *testing.T) {
 	for _, role := range []string{auth.RoleViewer, auth.RoleOperator} {
 		mux := http.NewServeMux()
 		Register(mux, Config{Authz: authorizer{auth.User{Role: role}}})
-		for _, endpoint := range []string{"/api/stacks", "/api/stacks/demo", "/api/stacks/demo/history", "/api/stacks/demo/deployments"} {
+		for _, endpoint := range []string{"/api/stacks", "/api/stacks/demo", "/api/stacks/demo/history", "/api/stacks/demo/deployments", "/api/stacks/demo/deployed-snapshot"} {
 			w := httptest.NewRecorder()
 			mux.ServeHTTP(w, httptest.NewRequest("GET", endpoint, nil))
 			if w.Code != 403 {

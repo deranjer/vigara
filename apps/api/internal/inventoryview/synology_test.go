@@ -252,7 +252,12 @@ func TestTrackedSynologyOIDRetainsNamedHistoryAfterPausing(t *testing.T) {
 		t.Fatalf("tracking state did not persist: %s", body)
 	}
 	var result History
-	route := "/api/inventory/devices/" + monitor.ID + "/history?range=7d&metrics=" + metricName
+	historyPath := "/api/inventory/devices/" + monitor.ID + "/history"
+	var catalog []Series
+	if err := json.Unmarshal(request("GET", historyPath+"?catalog=series&metrics="+metricName, "", 200, true), &catalog); err != nil || len(catalog) != 1 || catalog[0].Unit != "By/s" {
+		t.Fatalf("custom series catalog lost the rate unit: %+v, %v", catalog, err)
+	}
+	route := historyPath + "?range=7d&metrics=" + metricName + "&labels=%7B%7D"
 	if err := json.Unmarshal(request("GET", route, "", 200, true), &result); err != nil {
 		t.Fatal(err)
 	}

@@ -100,7 +100,7 @@ export function TrackedOIDList({ items, endpoint, onChange, loadError, onRetry }
 
   return <Panel title="Tracked OIDs">
     <Stack>
-      <Text size="sm" c="dimmed">{active} of 16 active · {items.length} of 64 saved. Samples appear in Metrics → Explore history.</Text>
+      <Text size="sm" c="dimmed">{active} of 16 active · {items.length} of 64 saved. Samples appear in Metrics → Metric explorer.</Text>
       {error && <Alert color="red" role="alert">{error}</Alert>}
       <Table.ScrollContainer minWidth={460}>
         <Table>
