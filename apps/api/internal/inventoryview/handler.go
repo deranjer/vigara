@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/deranjer/vigara/apps/api/internal/auth"
@@ -51,6 +52,9 @@ func (h *Handler) authorized(w http.ResponseWriter, r *http.Request) bool {
 }
 
 type Device struct {
+	SNMPVersion         string          `json:"snmpVersion,omitempty"`
+	Target              string          `json:"target,omitempty"`
+	Source              string          `json:"source,omitempty"`
 	ID                  string          `json:"id"`
 	Name                string          `json:"name"`
 	PlatformID          *string         `json:"platformId"`
@@ -103,9 +107,10 @@ func (h *Handler) devices(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := h.pool.Query(r.Context(), `SELECT d.id::text,d.display_name,d.platform_id,d.created_at,d.last_seen_at,
-		i.id::text,i.revoked_at IS NOT NULL,COALESCE(i.platform,''),COALESCE(i.architecture,''),COALESCE(i.agent_version,''),COALESCE(i.capabilities,'[]'::jsonb),l.payload,l.observed_at,CASE WHEN delivery.agent_id IS NULL THEN NULL ELSE jsonb_build_object('lastAttemptAt',delivery.last_attempt_at,'lastStatusCode',delivery.last_status_code,'retryAt',delivery.retry_at,'lastAcceptedAt',delivery.last_accepted_at,'queueReportedAt',delivery.queue_reported_at,'queuedSnapshots',delivery.queued_snapshots,'oldestQueuedAt',delivery.oldest_queued_at,'newestQueuedAt',delivery.newest_queued_at,'limitPerMinute',$3::int) END
+		i.id::text,i.revoked_at IS NOT NULL,COALESCE(i.platform,''),COALESCE(i.architecture,''),COALESCE(i.agent_version,''),COALESCE(i.capabilities,'[]'::jsonb),l.payload,l.observed_at,CASE WHEN delivery.agent_id IS NULL THEN NULL ELSE jsonb_build_object('lastAttemptAt',delivery.last_attempt_at,'lastStatusCode',delivery.last_status_code,'retryAt',delivery.retry_at,'lastAcceptedAt',delivery.last_accepted_at,'queueReportedAt',delivery.queue_reported_at,'queuedSnapshots',delivery.queued_snapshots,'oldestQueuedAt',delivery.oldest_queued_at,'newestQueuedAt',delivery.newest_queued_at,'limitPerMinute',$3::int) END, COALESCE(host(m.address), ''), COALESCE(m.snmp_version, '')
 		FROM devices d LEFT JOIN LATERAL (SELECT * FROM agent_identities ai WHERE ai.device_id=d.id ORDER BY (ai.revoked_at IS NULL) DESC,ai.created_at DESC LIMIT 1) i ON true
-		LEFT JOIN agent_telemetry_latest l ON l.agent_id=i.id LEFT JOIN agent_telemetry_delivery delivery ON delivery.agent_id=i.id ORDER BY d.display_name,d.id LIMIT $1 OFFSET $2`, limit, offset, telemetry.MaxSnapshotsPerMinute)
+		LEFT JOIN synology_monitors m ON m.device_id=d.id
+ LEFT JOIN agent_telemetry_latest l ON l.agent_id=COALESCE(i.id,m.device_id) LEFT JOIN agent_telemetry_delivery delivery ON delivery.agent_id=i.id ORDER BY d.display_name,d.id LIMIT $1 OFFSET $2`, limit, offset, telemetry.MaxSnapshotsPerMinute)
 	if err != nil {
 		http.Error(w, "could not load devices", 500)
 		return
@@ -116,7 +121,7 @@ func (h *Handler) devices(w http.ResponseWriter, r *http.Request) {
 		var d Device
 		var caps, payload []byte
 		var obs *time.Time
-		if err = rows.Scan(&d.ID, &d.Name, &d.PlatformID, &d.CreatedAt, &d.LastSeenAt, &d.AgentID, &d.Revoked, &d.Platform, &d.Architecture, &d.AgentVersion, &caps, &payload, &obs, &d.TelemetryDelivery); err != nil {
+		if err = rows.Scan(&d.ID, &d.Name, &d.PlatformID, &d.CreatedAt, &d.LastSeenAt, &d.AgentID, &d.Revoked, &d.Platform, &d.Architecture, &d.AgentVersion, &caps, &payload, &obs, &d.TelemetryDelivery, &d.Target, &d.SNMPVersion); err != nil {
 			http.Error(w, "could not load devices", 500)
 			return
 		}
@@ -133,6 +138,10 @@ func (h *Handler) devices(w http.ResponseWriter, r *http.Request) {
 			_ = json.Unmarshal(payload, &snapshot)
 			d.CollectionErrors = snapshot.Errors
 		}
+		if d.Target != "" {
+			d.Source = "synology-snmp"
+			d.Platform = "synology"
+		}
 		d.Status = "unsupported"
 		if d.AgentID != nil {
 			d.Status = "healthy"
@@ -148,6 +157,15 @@ func (h *Handler) devices(w http.ResponseWriter, r *http.Request) {
 		}
 		if !d.Revoked && d.AgentID != nil && (!freshTelemetry || d.LastSeenAt == nil || time.Since(*d.LastSeenAt) > 5*time.Minute) {
 			d.Status = "stale"
+		}
+		if d.Source == "synology-snmp" {
+			d.Status = "stale"
+			if freshTelemetry {
+				d.Status = "healthy"
+				if len(d.CollectionErrors) > 0 && string(d.CollectionErrors) != "null" && string(d.CollectionErrors) != "[]" {
+					d.Status = "failed"
+				}
+			}
 		}
 		result = append(result, d)
 	}
@@ -173,13 +191,14 @@ type Series struct {
 	Points []Point         `json:"points"`
 }
 type History struct {
-	Range             string    `json:"range"`
-	WindowStart       time.Time `json:"windowStart"`
-	WindowEnd         time.Time `json:"windowEnd"`
-	Metrics           []string  `json:"metrics"`
-	Series            []Series  `json:"series"`
-	ResolutionSeconds int64     `json:"resolutionSeconds"`
-	Resolution        string    `json:"resolution"`
+	MetricLabels      map[string]string `json:"metricLabels,omitempty"`
+	Range             string            `json:"range"`
+	WindowStart       time.Time         `json:"windowStart"`
+	WindowEnd         time.Time         `json:"windowEnd"`
+	Metrics           []string          `json:"metrics"`
+	Series            []Series          `json:"series"`
+	ResolutionSeconds int64             `json:"resolutionSeconds"`
+	Resolution        string            `json:"resolution"`
 }
 
 func (h *Handler) history(w http.ResponseWriter, r *http.Request) {
@@ -282,12 +301,17 @@ func (h *Handler) history(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "device has too many distinct metrics to list", 422)
 		return
 	}
+	metricLabels, customUnits, err := h.trackedMetricMetadata(r.Context(), deviceID, metrics)
+	if err != nil {
+		http.Error(w, "could not load tracked metric names", 500)
+		return
+	}
 	if len(metricNames) == 0 {
 		if seriesCatalog {
 			http.Error(w, "select at least one metric to list its series", 400)
 			return
 		}
-		writeJSON(w, History{Range: rangeName, WindowStart: windowStart, WindowEnd: windowEnd, Metrics: metrics, Series: []Series{}})
+		writeJSON(w, History{MetricLabels: metricLabels, Range: rangeName, WindowStart: windowStart, WindowEnd: windowEnd, Metrics: metrics, Series: []Series{}})
 		return
 	}
 	for _, metric := range metricNames {
@@ -304,7 +328,7 @@ func (h *Handler) history(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if seriesCatalog {
-		h.historySeriesCatalog(w, r, deviceID, metricNames)
+		h.historySeriesCatalog(w, r, deviceID, metricNames, customUnits)
 		return
 	}
 	labels := r.URL.Query().Get("labels")
@@ -327,8 +351,8 @@ func (h *Handler) history(w http.ResponseWriter, r *http.Request) {
 	// Reserve one point per series for a partial bucket at either edge.
 	var seriesCount int64
 	if err := h.pool.QueryRow(r.Context(), `SELECT count(*) FROM (SELECT DISTINCT s.metric_name,s.labels
-		FROM telemetry_metric_series s JOIN agent_identities i ON i.id=s.agent_id
-		WHERE i.device_id=$1 AND i.revoked_at IS NULL AND s.metric_name=ANY($2::text[]) AND s.last_observed_at >= $3
+		FROM telemetry_metric_series s JOIN active_device_telemetry_sources i ON i.id=s.agent_id
+		WHERE i.device_id=$1 AND s.metric_name=ANY($2::text[]) AND s.last_observed_at >= $3
 			AND ($4='' OR s.labels=NULLIF($4,'')::jsonb)) s`, deviceID, metricNames, windowStart, labels).Scan(&seriesCount); err != nil {
 		http.Error(w, "could not load history", 500)
 		return
@@ -346,7 +370,7 @@ func (h *Handler) history(w http.ResponseWriter, r *http.Request) {
 	// hourly row is only used where no summarised raw sample overlaps it.
 	hourly := binSeconds >= 3600
 	var hasRollup bool
-	if err := h.pool.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM telemetry_metric_rollups r JOIN agent_identities i ON i.id=r.agent_id WHERE i.device_id=$1 AND i.revoked_at IS NULL AND r.bucket_start < $3 AND r.bucket_start + interval '1 hour' > $2 AND r.metric_name=ANY($4::text[]) AND ($5='' OR r.labels=NULLIF($5,'')::jsonb))`, deviceID, windowStart, windowEnd, metricNames, labels).Scan(&hasRollup); err != nil {
+	if err := h.pool.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM telemetry_metric_rollups r JOIN active_device_telemetry_sources i ON i.id=r.agent_id WHERE i.device_id=$1 AND r.bucket_start < $3 AND r.bucket_start + interval '1 hour' > $2 AND r.metric_name=ANY($4::text[]) AND ($5='' OR r.labels=NULLIF($5,'')::jsonb))`, deviceID, windowStart, windowEnd, metricNames, labels).Scan(&hasRollup); err != nil {
 		http.Error(w, "could not load history", 500)
 		return
 	}
@@ -362,7 +386,7 @@ func (h *Handler) history(w http.ResponseWriter, r *http.Request) {
 		withRolledHours = `, rolled_hours AS (SELECT DISTINCT date_bin('1 hour', t.observed_at, TIMESTAMPTZ '2000-01-01 00:00:00+00') AS hour FROM agent_telemetry t JOIN device_agents a ON a.id=t.agent_id WHERE t.rolled_at IS NOT NULL AND t.observed_at >= $2 AND t.observed_at <= $3)`
 		rollupFilter = " AND NOT EXISTS (SELECT 1 FROM rolled_hours h WHERE h.hour=r.bucket_start)"
 	}
-	rows, err := h.pool.Query(r.Context(), `WITH device_agents AS (SELECT id FROM agent_identities WHERE device_id=$1 AND revoked_at IS NULL)`+withRolledHours+`, raw AS (
+	rows, err := h.pool.Query(r.Context(), `WITH device_agents AS (SELECT id FROM active_device_telemetry_sources WHERE device_id=$1)`+withRolledHours+`, raw AS (
 		SELECT t.observed_at AS at,m->>'name' name,COALESCE(m->>'unit','') unit,COALESCE(NULLIF(m->'labels','null'::jsonb),'{}'::jsonb) labels,(m->>'value')::double precision value,NULL::double precision min,NULL::double precision max,1::bigint samples,$4::bigint source_resolution
 	 FROM agent_telemetry t JOIN device_agents a ON a.id=t.agent_id CROSS JOIN LATERAL jsonb_array_elements(COALESCE(t.payload->'metrics','[]'::jsonb)) m WHERE t.observed_at >= $2 AND t.observed_at <= $3 AND m->>'name'=ANY($5::text[]) AND ($7='' OR COALESCE(NULLIF(m->'labels','null'::jsonb),'{}'::jsonb)=NULLIF($7,'')::jsonb)`+rawFilter+`
 		UNION ALL SELECT r.bucket_start,r.metric_name,'',r.labels,r.sum_value/r.sample_count,r.min_value,r.max_value,r.sample_count,3600::bigint FROM telemetry_metric_rollups r JOIN device_agents a ON a.id=r.agent_id WHERE r.bucket_start >= $2 AND r.bucket_start + interval '1 hour' <= $3 AND r.metric_name=ANY($5::text[]) AND ($7='' OR r.labels=NULLIF($7,'')::jsonb)`+rollupFilter+`
@@ -401,6 +425,8 @@ func (h *Handler) history(w http.ResponseWriter, r *http.Request) {
 			}
 			if knownUnit, ok := telemetry.MetricUnit(name); ok {
 				unit = knownUnit
+			} else if customUnit, ok := customUnits[name]; ok {
+				unit = customUnit
 			}
 			s = &Series{Name: name, Unit: unit, Labels: labels, Points: []Point{}}
 			seriesMap[key] = s
@@ -431,13 +457,13 @@ func (h *Handler) history(w http.ResponseWriter, r *http.Request) {
 	if binSeconds > 3600 {
 		resolution = strconv.FormatInt(binSeconds/3600, 10) + "-hour chart summaries from retained hourly data; zoom in for finer detail"
 	}
-	writeJSON(w, History{Range: rangeName, WindowStart: windowStart, WindowEnd: windowEnd, Metrics: metrics, Series: out, ResolutionSeconds: effectiveResolution, Resolution: resolution})
+	writeJSON(w, History{MetricLabels: metricLabels, Range: rangeName, WindowStart: windowStart, WindowEnd: windowEnd, Metrics: metrics, Series: out, ResolutionSeconds: effectiveResolution, Resolution: resolution})
 }
 
 // List label sets independently of the chart's series and point limits.
-func (h *Handler) historySeriesCatalog(w http.ResponseWriter, r *http.Request, deviceID string, metrics []string) {
+func (h *Handler) historySeriesCatalog(w http.ResponseWriter, r *http.Request, deviceID string, metrics []string, customUnits map[string]string) {
 	rows, err := h.pool.Query(r.Context(), `
-		WITH agents AS (SELECT id FROM agent_identities WHERE device_id=$1 AND revoked_at IS NULL)
+		WITH agents AS (SELECT id FROM active_device_telemetry_sources WHERE device_id=$1)
 		SELECT metric_name,labels FROM telemetry_metric_series s JOIN agents a ON a.id=s.agent_id
 		WHERE s.metric_name=ANY($2::text[])
 		UNION
@@ -469,7 +495,11 @@ func (h *Handler) historySeriesCatalog(w http.ResponseWriter, r *http.Request, d
 			http.Error(w, "could not load metric series", 500)
 			return
 		}
-		item.Unit, _ = telemetry.MetricUnit(item.Name)
+		if unit, ok := telemetry.MetricUnit(item.Name); ok {
+			item.Unit = unit
+		} else {
+			item.Unit = customUnits[item.Name]
+		}
 		series = append(series, item)
 	}
 	if rows.Err() != nil {
@@ -521,21 +551,48 @@ const (
 // index probe per distinct name, because DISTINCT over every hourly row grows
 // with a year of history and ran on every request.
 const metricNamesSQL = `SELECT metric_name FROM (
-	SELECT s.metric_name FROM telemetry_metric_series s JOIN agent_identities i ON i.id=s.agent_id WHERE i.device_id=$1 AND i.revoked_at IS NULL
+	SELECT s.metric_name FROM telemetry_metric_series s JOIN active_device_telemetry_sources i ON i.id=s.agent_id WHERE i.device_id=$1
 	UNION
-	SELECT n.metric_name FROM agent_identities i CROSS JOIN LATERAL (
+	SELECT n.metric_name FROM active_device_telemetry_sources i CROSS JOIN LATERAL (
 		WITH RECURSIVE names AS (
 			(SELECT r.metric_name FROM telemetry_metric_rollups r WHERE r.agent_id=i.id ORDER BY r.metric_name LIMIT 1)
 			UNION ALL
 			SELECT (SELECT r.metric_name FROM telemetry_metric_rollups r WHERE r.agent_id=i.id AND r.metric_name > names.metric_name ORDER BY r.metric_name LIMIT 1) FROM names WHERE names.metric_name IS NOT NULL
 		) SELECT metric_name FROM names WHERE metric_name IS NOT NULL
-	) n WHERE i.device_id=$1 AND i.revoked_at IS NULL
+	) n WHERE i.device_id=$1
 	UNION
-	SELECT m->>'name' FROM agent_telemetry_latest t JOIN agent_identities i ON i.id=t.agent_id CROSS JOIN LATERAL jsonb_array_elements(COALESCE(t.payload->'metrics','[]'::jsonb)) m WHERE i.device_id=$1 AND i.revoked_at IS NULL
+	SELECT m->>'name' FROM agent_telemetry_latest t JOIN active_device_telemetry_sources i ON i.id=t.agent_id CROSS JOIN LATERAL jsonb_array_elements(COALESCE(t.payload->'metrics','[]'::jsonb)) m WHERE i.device_id=$1
 ) names ORDER BY 1 LIMIT 129`
 
 var uuidRE = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 var metricRE = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+
+func (h *Handler) trackedMetricMetadata(ctx context.Context, deviceID string, metrics []string) (map[string]string, map[string]string, error) {
+	var custom []string
+	for _, name := range metrics {
+		if strings.HasPrefix(name, "snmp_custom_") {
+			custom = append(custom, name)
+		}
+	}
+	if len(custom) == 0 {
+		return nil, nil, nil
+	}
+	rows, err := h.pool.Query(ctx, `SELECT metric_name,display_name,CASE WHEN kind='counter' THEN COALESCE(NULLIF(unit,''),'1') || '/s' ELSE unit END
+     FROM synology_tracked_metrics WHERE device_id=$1 AND metric_name=ANY($2::text[])`, deviceID, custom)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	labels, units := make(map[string]string, len(custom)), make(map[string]string, len(custom))
+	for rows.Next() {
+		var name, label, unit string
+		if err := rows.Scan(&name, &label, &unit); err != nil {
+			return nil, nil, err
+		}
+		labels[name], units[name] = label, unit
+	}
+	return labels, units, rows.Err()
+}
 
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")

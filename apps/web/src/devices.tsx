@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Alert, Button, Group, Loader, SegmentedControl, Table, Text, Title } from '@mantine/core'
+import { Alert, Button, Group, Loader, Menu, SegmentedControl, Table, Text, Title } from '@mantine/core'
 import { LineChart } from '@mantine/charts'
 import { AddDevice } from './add-device'
+import { SynologyMonitorDialog } from './synology-monitor'
 import { DevicePage } from './device-page'
 import { getJson, loadAllDevices, type Device } from './device-types'
 import { agentHealth, compareRows, compareValues, osName, type CompareMetric } from './device-utils'
@@ -42,6 +43,7 @@ export function Devices({ route: current, role = '', onNavigate }: { route: Rout
   const [error, setError] = useState('')
   const [refresh, setRefresh] = useState(0)
   const [addOpen, setAddOpen] = useState(false)
+  const [addSynology, setAddSynology] = useState(false)
   const [reinstall, setReinstall] = useState<Device | null>(null)
   const selectedId = current.id
   const selected = devices?.find((d) => d.id === selectedId) ?? null
@@ -59,6 +61,12 @@ export function Devices({ route: current, role = '', onNavigate }: { route: Rout
 
   const modals = <>
     <AddDevice opened={addOpen} onClose={() => setAddOpen(false)} />
+    {addSynology && <SynologyMonitorDialog onClose={() => setAddSynology(false)} onSaved={(id) => {
+      setAddSynology(false)
+      setDevices(null)
+      setRefresh((value) => value + 1)
+      onNavigate(route('devices', id))
+    }} />}
     {reinstall && <AddDevice key={reinstall.id} device={reinstall} opened onClose={() => { setReinstall(null); setRefresh((v) => v + 1) }} />}
   </>
 
@@ -74,12 +82,12 @@ export function Devices({ route: current, role = '', onNavigate }: { route: Rout
     </>
   }
   return <>
-    <DeviceList devices={devices} error={error} onNavigate={onNavigate} onAdd={() => setAddOpen(true)} onRefresh={() => setRefresh((v) => v + 1)} />
+    <DeviceList devices={devices} error={error} onNavigate={onNavigate} onAdd={() => setAddOpen(true)} onAddSynology={role === 'admin' ? () => setAddSynology(true) : undefined} onRefresh={() => setRefresh((v) => v + 1)} />
     {modals}
   </>
 }
 
-function DeviceList({ devices, error, onNavigate, onAdd, onRefresh }: { devices: Device[] | null; error: string; onNavigate: (route: Route) => void; onAdd: () => void; onRefresh: () => void }) {
+function DeviceList({ devices, error, onNavigate, onAdd, onAddSynology, onRefresh }: { devices: Device[] | null; error: string; onNavigate: (route: Route) => void; onAdd: () => void; onAddSynology?: () => void; onRefresh: () => void }) {
   const [view, setView] = useState<View>(storedView)
   const [metric, setMetric] = useState<CompareMetric>('cpu')
   const [range, setRange] = useState<CompareRange>('24h')
@@ -90,7 +98,15 @@ function DeviceList({ devices, error, onNavigate, onAdd, onRefresh }: { devices:
     setView(value as View)
     try { window.localStorage.setItem('vigara-device-view', value) } catch { /* The choice lasts for this visit when storage is unavailable. */ }
   }
-  const meta = !devices ? 'Loading…' : !devices.length ? 'None enrolled yet' : `${devices.length} enrolled · ${online === devices.length ? (devices.length === 2 ? 'both' : 'all') + ' online' : `${online} online`}`
+  const meta = !devices ? 'Loading…' : !devices.length ? 'No devices yet' : `${devices.length} devices · ${online === devices.length ? (devices.length === 2 ? 'both' : 'all') + ' online' : `${online} online`}`
+
+  const addButton = onAddSynology ? <Menu position="bottom-end">
+    <Menu.Target><Button size="xs">Add device</Button></Menu.Target>
+    <Menu.Dropdown>
+      <Menu.Item onClick={onAdd}>Install a Vigara agent</Menu.Item>
+      <Menu.Item onClick={onAddSynology}>Monitor a Synology NAS</Menu.Item>
+    </Menu.Dropdown>
+  </Menu> : <Button size="xs" onClick={onAdd}>Add device</Button>
 
   return <div className="vg-page">
     <Group justify="space-between" align="flex-end" mb="lg">
@@ -98,15 +114,15 @@ function DeviceList({ devices, error, onNavigate, onAdd, onRefresh }: { devices:
       <Group gap="sm">
         <SegmentedControl size="xs" value={view} onChange={changeView} data={[{ value: 'table', label: 'Table' }, { value: 'compare', label: 'Compare' }]} aria-label="Device view" />
         <Button variant="default" size="xs" onClick={onRefresh}>Refresh</Button>
-        <Button size="xs" onClick={onAdd}>Add device</Button>
+        {addButton}
       </Group>
     </Group>
     {error && <Alert color="red" mb="md" title="Unable to load devices">{error}</Alert>}
     {!devices ? !error && <div className="device-empty"><Loader size="sm" /><Text c="dimmed" mt="sm">Loading devices…</Text></div>
-      : !devices.length ? <div className="device-empty"><Text fw={600}>No devices yet</Text><Text c="dimmed" size="sm" mt={6}>Install the agent on a computer to see it here.</Text><Button mt="md" onClick={onAdd}>Add device</Button></div>
+      : !devices.length ? <div className="device-empty"><Text fw={600}>No devices yet</Text></div>
       : view === 'compare' ? <Compare devices={devices} trends={trends} metric={metric} range={range} onMetric={setMetric} onRange={setRange} />
       : <Panel flush><div className="table-scroll"><Table className="vg-table vg-device-table" highlightOnHover verticalSpacing={9}>
-        <Table.Thead><Table.Tr><Table.Th>Device</Table.Th><Table.Th>CPU · 24 h</Table.Th><Table.Th className="vg-wide">Memory</Table.Th><Table.Th className="vg-wide">Disk (fullest)</Table.Th><Table.Th ta="right" className="vg-wide">Containers</Table.Th><Table.Th className="vg-wide">Agent</Table.Th><Table.Th ta="right">Check-in</Table.Th></Table.Tr></Table.Thead>
+        <Table.Thead><Table.Tr><Table.Th>Device</Table.Th><Table.Th>CPU · 24 h</Table.Th><Table.Th className="vg-wide">Memory</Table.Th><Table.Th className="vg-wide">Disk (fullest)</Table.Th><Table.Th ta="right" className="vg-wide">Containers</Table.Th><Table.Th className="vg-wide">Collection</Table.Th><Table.Th ta="right">Check-in</Table.Th></Table.Tr></Table.Thead>
         <Table.Tbody>{rows.map((row) => {
           const device = devices.find((d) => d.id === row.id)!
           const health = agentHealth(device)
@@ -118,7 +134,7 @@ function DeviceList({ devices, error, onNavigate, onAdd, onRefresh }: { devices:
             <Table.Td className="vg-wide"><MetricBar width={64} value={row.memory} label={`${row.name} memory used`} /></Table.Td>
             <Table.Td className="vg-wide"><span className="vg-metric"><MetricBar width={64} warnAt={85} value={row.disk} label={`${row.name} fullest disk used`} />{row.diskMount && <small className="vg-dim vg-mount">{row.diskMount}</small>}</span></Table.Td>
             <Table.Td ta="right" className="vg-num vg-wide">{row.containers ?? '—'}</Table.Td>
-            <Table.Td className="vg-wide"><span className="vg-agent" title={`${health.label} · ${health.detail}`}><span className="vg-status-dot" data-tone={health.tone} aria-hidden="true" />{device.agentId ? (device.latest?.host?.agentVersion || device.agentVersion || 'unknown') : 'none'}</span></Table.Td>
+            <Table.Td className="vg-wide">{device.source === 'synology-snmp' ? 'SNMP' : <span className="vg-agent" title={`${health.label} · ${health.detail}`}><span className="vg-status-dot" data-tone={health.tone} aria-hidden="true" />{device.agentId ? (device.latest?.host?.agentVersion || device.agentVersion || 'unknown') : 'none'}</span>}</Table.Td>
             <Table.Td ta="right"><Text size="sm" c="dimmed" title={row.lastSeenAt ? new Date(row.lastSeenAt).toLocaleString() : undefined}>{relativeTime(row.lastSeenAt)}</Text></Table.Td>
           </Table.Tr>
         })}</Table.Tbody>

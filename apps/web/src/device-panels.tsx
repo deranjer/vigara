@@ -123,7 +123,7 @@ export function DeviceSettings({ device, onSaved, onDeleted }: { device: Device;
 }
 
 
-function DeleteDevice({ device, onDeleted }: { device: Device; onDeleted: () => void }) {
+export function DeleteDevice({ device, onDeleted }: { device: Device; onDeleted: () => void }) {
   const [opened, setOpened] = useState(false)
   const [confirmation, setConfirmation] = useState('')
   const [busy, setBusy] = useState(false)
@@ -145,8 +145,10 @@ function DeleteDevice({ device, onDeleted }: { device: Device; onDeleted: () => 
     <Button color="red" variant="light" onClick={() => setOpened(true)}>Delete device</Button>
     <Modal opened={opened} onClose={close} title={`Delete ${device.name}?`} closeOnClickOutside={!busy} closeOnEscape={!busy} withCloseButton={!busy}>
       <form onSubmit={(event) => void remove(event)}><Stack>
-        <Alert color="red" title="This cannot be undone">The device information, monitoring history, backup policies and job history, and stack deployment records will be permanently deleted. You cannot get this information back.</Alert>
-        <Text size="sm">Its agent credentials will stop working. This does not uninstall the agent, stop containers, delete Git repositories, or remove backup files from their storage. Adding the device again starts a new record.</Text>
+        {device.source === 'synology-snmp' ? <Alert color="red" title="This cannot be undone">Vigara will stop polling this NAS and permanently delete its saved configuration and metric history.</Alert> : <>
+          <Alert color="red" title="This cannot be undone">The device information, monitoring history, backup policies and job history, and stack deployment records will be permanently deleted. You cannot get this information back.</Alert>
+          <Text size="sm">Its agent credentials will stop working. This does not uninstall the agent, stop containers, delete Git repositories, or remove backup files from their storage. Adding the device again starts a new record.</Text>
+        </>}
         <TextInput data-autofocus label="Type the device name to confirm" description={device.name} value={confirmation} onChange={(event) => setConfirmation(event.currentTarget.value)} disabled={busy} autoComplete="off" spellCheck={false} />
         {error && <Alert color="red">{error}</Alert>}
         <Group justify="flex-end"><Button variant="default" onClick={close} disabled={busy}>Cancel</Button><Button type="submit" color="red" loading={busy} disabled={confirmation !== device.name}>Permanently delete device</Button></Group>

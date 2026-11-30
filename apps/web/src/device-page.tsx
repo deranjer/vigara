@@ -6,7 +6,7 @@ import { DeviceBackups } from './backup-config'
 import type { ContainerInfo, HostEntry } from './container-utils'
 import { DeviceMetrics } from './device-metrics'
 import { DeviceOverview } from './device-overview'
-import { DeviceInfo, DeviceSettings } from './device-panels'
+import { DeleteDevice, DeviceInfo, DeviceSettings } from './device-panels'
 import { getJson, statusLabel, type Device } from './device-types'
 import { agentHealth, containersByStack, deviceTab, osName, shortUptime, type DeviceTab } from './device-utils'
 import { deviceTone } from './overview-utils'
@@ -15,6 +15,8 @@ import { StatusText, type StatusTone } from './status'
 import { TelemetryDeliveryPanel } from './telemetry-delivery'
 import { TerminalPanel } from './terminal-panel'
 import { Panel } from './ui'
+import { SynologyMonitorSettings, SynologyOverview } from './synology-monitor'
+import { SynologyMIBBrowser } from './synology-mib-browser'
 
 type Availability = { expectedAwake: boolean; maintenanceActive: boolean }
 type Props = { device: Device; tab: string | null; role: string; onNavigate: (route: Route) => void; onRefresh: () => void; onDeleted: () => void; onReinstall: () => void }
@@ -35,6 +37,42 @@ function useHost(agentId: string | null | undefined): HostEntry | null {
 }
 
 export function DevicePage({ device, tab: rawTab, role, onNavigate, onRefresh, onDeleted, onReinstall }: Props) {
+  if (device.source === 'synology-snmp') {
+    return <SynologyPage device={device} tab={rawTab} role={role} onNavigate={onNavigate} onRefresh={onRefresh} onDeleted={onDeleted} />
+  }
+  return <AgentDevicePage device={device} tab={rawTab} role={role} onNavigate={onNavigate} onRefresh={onRefresh} onDeleted={onDeleted} onReinstall={onReinstall} />
+}
+
+function SynologyPage({ device, tab: rawTab, role, onNavigate, onRefresh, onDeleted }: Omit<Props, 'onReinstall'>) {
+  const admin = role === 'admin'
+  const tab = rawTab === 'metrics' || (admin && (rawTab === 'settings' || rawTab === 'mib')) ? rawTab : 'overview'
+  return <div className="vg-page vg-device">
+    <header className="vg-device-head">
+      <div className="vg-device-title">
+        <Group gap="sm"><Title order={1}>{device.name}</Title><StatusText tone={deviceTone(device.status)}>{statusLabel[device.status]}</StatusText></Group>
+        <Text size="sm" c="dimmed" mt={4}>Synology {device.snmpVersion === '3' ? 'SNMPv3' : 'SNMP v2c'} · {device.target}</Text>
+      </div>
+      <Button size="xs" variant="default" onClick={onRefresh}>Refresh</Button>
+    </header>
+    <Tabs value={tab} onChange={(value) => { if (value) onNavigate(route('devices', device.id, value === 'overview' ? null : value)) }} keepMounted={false}>
+      <Tabs.List mb="lg">
+        <Tabs.Tab value="overview">Overview</Tabs.Tab>
+        <Tabs.Tab value="metrics">Metrics</Tabs.Tab>
+        {admin && <Tabs.Tab value="mib">MIB browser</Tabs.Tab>}
+        {admin && <Tabs.Tab value="settings">Settings</Tabs.Tab>}
+      </Tabs.List>
+      <Tabs.Panel value="overview"><SynologyOverview device={device} /></Tabs.Panel>
+      <Tabs.Panel value="metrics"><DeviceMetrics device={device} /></Tabs.Panel>
+      {admin && <Tabs.Panel value="mib"><SynologyMIBBrowser deviceId={device.id} /></Tabs.Panel>}
+      {admin && <Tabs.Panel value="settings"><Stack gap="lg">
+        <SynologyMonitorSettings device={device} onSaved={onRefresh} />
+        <DeleteDevice device={device} onDeleted={onDeleted} />
+      </Stack></Tabs.Panel>}
+    </Tabs>
+  </div>
+}
+
+function AgentDevicePage({ device, tab: rawTab, role, onNavigate, onRefresh, onDeleted, onReinstall }: Props) {
   const tab = deviceTab(rawTab)
   const go = (next: DeviceTab) => onNavigate(route('devices', device.id, next === 'overview' ? null : next))
   const [availability, setAvailability] = useState<Availability | null>(null)

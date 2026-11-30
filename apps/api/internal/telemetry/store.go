@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/deranjer/vigara/internal/protocol"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -67,6 +68,29 @@ func (s postgresStore) Ingest(ctx context.Context, agentID string, snapshots []p
 		return err
 	}
 
+	if err = writeSnapshots(ctx, tx, agentID, snapshots, now); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE devices d SET last_seen_at=$2 FROM agent_identities i WHERE i.id=$1 AND d.id=i.device_id`, agentID, now); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// RecordServerPoll writes the result using the transaction that owns the
+// monitor's device lock. Failed polls carry errors and leave last_seen_at intact.
+func RecordServerPoll(ctx context.Context, tx pgx.Tx, deviceID string, snapshot protocol.TelemetrySnapshot, reachable bool) error {
+	if err := writeSnapshots(ctx, tx, deviceID, []protocol.TelemetrySnapshot{snapshot}, snapshot.ObservedAt); err != nil {
+		return err
+	}
+	if reachable {
+		_, err := tx.Exec(ctx, `UPDATE devices SET last_seen_at=$2 WHERE id=$1`, deviceID, snapshot.ObservedAt)
+		return err
+	}
+	return nil
+}
+
+func writeSnapshots(ctx context.Context, tx pgx.Tx, sourceID string, snapshots []protocol.TelemetrySnapshot, now time.Time) error {
 	type inputSnapshot struct {
 		ReportID   string          `json:"report_id"`
 		ObservedAt time.Time       `json:"observed_at"`
@@ -107,14 +131,11 @@ func (s postgresStore) Ingest(ctx context.Context, agentID string, snapshots []p
 		FROM incoming JOIN raw USING(report_id) CROSS JOIN LATERAL jsonb_array_elements(COALESCE(incoming.payload->'metrics','[]'::jsonb)) AS elements(metric)
 		GROUP BY metric->>'name', COALESCE(NULLIF(metric->'labels','null'::jsonb),'{}'::jsonb)
 		ON CONFLICT(agent_id,metric_name,labels) DO UPDATE
-		SET last_observed_at=GREATEST(telemetry_metric_series.last_observed_at, EXCLUDED.last_observed_at)`, agentID, inputJSON, now.Add(-48*time.Hour))
+		SET last_observed_at=GREATEST(telemetry_metric_series.last_observed_at, EXCLUDED.last_observed_at)`, sourceID, inputJSON, now.Add(-48*time.Hour))
 	if err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, `UPDATE devices d SET last_seen_at=$2 FROM agent_identities i WHERE i.id=$1 AND d.id=i.device_id`, agentID, now); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
+	return nil
 }
 
 // RetentionConfig controls raw history and hourly aggregate lifetime.

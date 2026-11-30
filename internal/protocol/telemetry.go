@@ -5,15 +5,16 @@ import "time"
 // TelemetrySnapshot is a point-in-time host report. Its ID is generated once
 // and retained in the agent's bounded offline queue until the server accepts it.
 type TelemetrySnapshot struct {
-	ProtocolVersion  string            `json:"protocolVersion"`
-	ID               string            `json:"id"`
-	AgentID          string            `json:"agentId"`
-	ObservedAt       time.Time         `json:"observedAt"`
-	Host             HostSummary       `json:"host"`
-	Metrics          []TelemetryMetric `json:"metrics"`
-	DockerContainers []DockerContainer `json:"dockerContainers,omitempty"`
-	Capabilities     []string          `json:"capabilities"`
-	Errors           []CollectionError `json:"errors,omitempty"`
+	ProtocolVersion  string             `json:"protocolVersion"`
+	ID               string             `json:"id"`
+	AgentID          string             `json:"agentId"`
+	ObservedAt       time.Time          `json:"observedAt"`
+	Synology         *SynologyInventory `json:"synology,omitempty"`
+	Host             HostSummary        `json:"host"`
+	Metrics          []TelemetryMetric  `json:"metrics"`
+	DockerContainers []DockerContainer  `json:"dockerContainers,omitempty"`
+	Capabilities     []string           `json:"capabilities"`
+	Errors           []CollectionError  `json:"errors,omitempty"`
 }
 
 // DockerContainer is bounded inventory metadata from an explicitly enabled
@@ -54,4 +55,22 @@ type TelemetryMetric struct {
 type CollectionError struct {
 	Capability string `json:"capability"`
 	Message    string `json:"message"`
+}
+
+// SynologyInventory holds optional fields from a server-polled NAS.
+type SynologyInventory struct {
+	Model         string         `json:"model,omitempty"`
+	Serial        string         `json:"serial,omitempty"`
+	DSMVersion    string         `json:"dsmVersion,omitempty"`
+	UpgradeStatus *int           `json:"upgradeStatus,omitempty"`
+	Disks         []SynologyDisk `json:"disks,omitempty"`
+}
+
+type SynologyDisk struct {
+	Index  string `json:"index"`
+	ID     string `json:"id,omitempty"`
+	Model  string `json:"model,omitempty"`
+	Type   string `json:"type,omitempty"`
+	Serial string `json:"serial,omitempty"`
+	OSName string `json:"osName,omitempty"`
 }

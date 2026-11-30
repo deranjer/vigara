@@ -13,7 +13,7 @@ import { Panel } from './ui'
 
 type Point = { at: string; value: number | null; min?: number; max?: number; samples: number; resolutionSeconds?: number }
 type Series = { name: string; unit: string; labels: Record<string, string>; points: Point[] }
-type History = { range: string; windowStart: string; windowEnd: string; metrics: string[]; series: Series[]; resolutionSeconds: number; resolution: string }
+type History = { metricLabels?: Record<string, string>; range: string; windowStart: string; windowEnd: string; metrics: string[]; series: Series[]; resolutionSeconds: number; resolution: string }
 type Interval = { start: string; end: string }
 
 export const metricRanges = [{ label: '1h', value: '1h' }, { label: '6h', value: '6h' }, { label: '24h', value: '24h' }, { label: '7d', value: '7d' }, { label: '30d', value: '30d' }, { label: '90d', value: '90d' }, { label: '1y', value: '365d' }]
@@ -47,7 +47,7 @@ export function DeviceMetrics({ device }: { device: Device }) {
     </Group>
     {!!device.collectionErrors?.length && <Alert color="red" title="Collection errors">{device.collectionErrors.map((item, index) => <Text key={`${item.capability}-${index}`} size="sm">{item.capability}: {item.message}</Text>)}</Alert>}
     {saved && <Alert color="green" withCloseButton onClose={() => setSaved(false)}>Metric alert created. You can manage it under Alerts → Rules.</Alert>}
-    <DeviceMonitoring key={device.id} device={device} range={range} rateUnit={rateUnit} onCreateAlert={(metric) => { setSaved(false); setTarget(metric) }} />
+    {device.source !== 'synology-snmp' && <DeviceMonitoring key={device.id} device={device} range={range} rateUnit={rateUnit} onCreateAlert={(metric) => { setSaved(false); setTarget(metric) }} />}
     <HistoryExplorer key={`history-${device.id}`} device={device} range={range} rateUnit={rateUnit} />
     {target && <MetricAlert device={device} metric={target} onClose={() => setTarget(null)} onSaved={() => { setTarget(null); setSaved(true) }} />}
   </Stack>
@@ -68,6 +68,7 @@ export function AlertMetricExplorer({ device, onAlertSaved }: { device: Device; 
 /** Overlay up to five metrics over the range, or over a custom interval chosen by dragging across the chart. */
 function HistoryExplorer({ device, range, rateUnit, onAlertSaved }: { device: Device; range: string; rateUnit: RateUnit; onAlertSaved?: () => void }) {
   const deviceId = device.id
+  const observedAt = device.source === 'synology-snmp' ? device.telemetryObservedAt : undefined
   const [history, setHistory] = useState<History | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -105,7 +106,7 @@ function HistoryExplorer({ device, range, rateUnit, onAlertSaved }: { device: De
       .catch((cause: unknown) => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Could not load metric history.') })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
-  }, [deviceId, range, metricNames, focus, zoom, retry])
+  }, [deviceId, range, metricNames, focus, zoom, retry, observedAt])
   useEffect(() => {
     if (!metricNames.length) return
     const controller = new AbortController()
@@ -142,7 +143,9 @@ function HistoryExplorer({ device, range, rateUnit, onAlertSaved }: { device: De
   const selected = focusedKey ? candidates.get(focusedKey) ?? focus : candidates.size === 1 ? candidates.values().next().value : undefined
   const chartSeries = error ? [] : history?.series.filter((item) => metricNames.includes(item.name) && (!focusedKey || seriesKey(item) === focusedKey)) ?? []
   const mixedUnits = new Set(chartSeries.map((item) => item.unit)).size > 1
-  const available = history?.metrics.filter((name) => source === 'All sources' || metricSource(name) === source) ?? []
+  const sourceFor = (name: string) => device.source === 'synology-snmp' ? 'SNMP' : metricSource(name)
+  const nameFor = (name: string) => history?.metricLabels?.[name] ?? prettyName(name)
+  const available = history?.metrics.filter((name) => source === 'All sources' || sourceFor(name) === source) ?? []
 
   function changeMetrics(values: string[]) {
     initialMetric.current = false
@@ -175,10 +178,10 @@ function HistoryExplorer({ device, range, rateUnit, onAlertSaved }: { device: De
             <Select label="Source" data={['All sources', 'Vigara Agent', 'SNMP']} value={source} allowDeselect={false} onChange={(value) => {
               if (!value) return
               setSource(value)
-              changeMetrics(metricNames.filter((name) => value === 'All sources' || metricSource(name) === value))
+              changeMetrics(metricNames.filter((name) => value === 'All sources' || sourceFor(name) === value))
             }} />
             <MultiSelect label="Metrics" placeholder="Find a metric" searchable clearable maxValues={5}
-              data={available.map((name) => ({ value: name, label: `${prettyName(name)} · ${name}` }))}
+              data={available.map((name) => ({ value: name, label: history.metricLabels?.[name] ?? `${prettyName(name)} · ${name}` }))}
               nothingFoundMessage="No matching metrics" value={metricNames} onChange={changeMetrics} style={{ flex: '1 1 260px' }} />
           </Group>
           {metricNames.length > 0 && <Group align="end">
@@ -186,9 +189,9 @@ function HistoryExplorer({ device, range, rateUnit, onAlertSaved }: { device: De
               description={candidates.size > 1 ? 'Filter to one disk, interface, container, or other label set.' : undefined}
               value={selected ? seriesKey(selected) : null} onChange={(key) => setFocus(key ? candidates.get(key) ?? null : null)}
               data={[...candidates].map(([key, item]) => ({
-                value: key, label: [prettyName(item.name), ...Object.entries(item.labels ?? {}).map(([label, value]) => `${label}=${value}`)].join(' · '),
+                value: key, label: [nameFor(item.name), ...Object.entries(item.labels ?? {}).map(([label, value]) => `${label}=${value}`)].join(' · '),
               }))} disabled={!candidates.size} style={{ flex: '1 1 260px' }} />
-            <Button leftSection={<IconBellPlus size={16} />} disabled={!selected} onClick={() => { if (selected) { setSaved(false); setTarget(selected) } }}>Create alert</Button>
+            {device.source !== 'synology-snmp' && <Button leftSection={<IconBellPlus size={16} />} disabled={!selected} onClick={() => { if (selected) { setSaved(false); setTarget(selected) } }}>Create alert</Button>}
           </Group>}
           <Checkbox size="xs" label="Normalize each line to 0–100%" checked={normalized || mixedUnits} disabled={mixedUnits} onChange={(event) => setNormalized(event.currentTarget.checked)} />
           <HistoryChart loading={loading} series={chartSeries} history={history} normalized={normalized} rateUnit={rateUnit}
@@ -206,7 +209,7 @@ function HistoryChart({ loading, series, history, normalized, onZoom, rateUnit, 
   const rows = useMemo(() => chartRows(series as MetricSeries[], history.resolutionSeconds || 60, useNormalized, rateUnit), [series, history.resolutionSeconds, useNormalized, rateUnit])
   const [dragStart, setDragStart] = useState<number | null>(null)
   const [dragEnd, setDragEnd] = useState<number | null>(null)
-  const name = (item: Series) => prettyName(item.name) + (Object.keys(item.labels).length ? ` · ${Object.entries(item.labels).map(([key, value]) => labelValue(key, value)).join(', ')}` : '')
+  const name = (item: Series) => (history.metricLabels?.[item.name] ?? prettyName(item.name)) + (Object.keys(item.labels).length ? ` · ${Object.entries(item.labels).map(([key, value]) => labelValue(key, value)).join(', ')}` : '')
   const tooltip = (props: { active?: boolean; payload?: Array<{ dataKey: string; value: number | null; payload: Record<string, number | null> }> }) => {
     if (!props.active || !props.payload?.length) return null
     return <Card withBorder shadow="sm" p="xs">{props.payload.map((item) => {

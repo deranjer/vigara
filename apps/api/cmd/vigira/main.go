@@ -34,6 +34,7 @@ import (
 	"github.com/deranjer/vigara/apps/api/internal/notifications"
 	"github.com/deranjer/vigara/apps/api/internal/notifytransport"
 	"github.com/deranjer/vigara/apps/api/internal/scheduledtasks"
+	"github.com/deranjer/vigara/apps/api/internal/snmpmonitor"
 	"github.com/deranjer/vigara/apps/api/internal/stacks"
 	"github.com/deranjer/vigara/apps/api/internal/telemetry"
 	"github.com/deranjer/vigara/apps/api/migrations"
@@ -210,6 +211,12 @@ func main() {
 	telemetry.NewHandler(database.Pool, telemetryStore).Register(telemetryMux)
 	inventoryMux := http.NewServeMux()
 	inventoryview.NewHandler(database.Pool, authService).Register(inventoryMux)
+	snmpMonitors, err := snmpmonitor.New(database.Pool, authService, os.Getenv(snmpmonitor.MasterKeyVar))
+	if err != nil {
+		logger.Error("invalid SNMP polling configuration", "error", err)
+		os.Exit(1)
+	}
+	snmpMonitors.Register(inventoryMux)
 
 	router := chi.NewRouter()
 	if info, ok := debug.ReadBuildInfo(); ok {
@@ -301,6 +308,7 @@ func main() {
 	server := &http.Server{Addr: cfg.Address, Handler: router, ReadHeaderTimeout: 5 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	go snmpMonitors.Run(ctx, logger)
 	retention := telemetry.RetentionConfig{RawAge: time.Duration(cfg.TelemetryRawRetentionHours) * time.Hour, RollupAge: time.Duration(cfg.TelemetryRollupRetentionDays) * 24 * time.Hour}
 	tasks := scheduledtasks.New(database.Pool, logger, []scheduledtasks.Definition{
 		{ID: "agent-bundles", Name: "Scan agent bundles", Description: "Download the newest compatible published agent bundles and apply cache retention.", Interval: 24 * time.Hour, Timeout: 30 * time.Minute, Available: agentHandler.ReleaseSyncEnabled(), Defaults: json.RawMessage(`{"purgeOld":true,"keepVersions":2}`),

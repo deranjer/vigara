@@ -403,7 +403,7 @@ func inventoryTestPool(t *testing.T, extraMigrations ...string) *pgxpool.Pool {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	migrations := []string{"000001_initial_schema.up.sql", "000003_telemetry_series_freshness.up.sql", "000004_telemetry_delivery.up.sql", "000009_telemetry_rollup_flag.up.sql"}
+	migrations := []string{"000001_initial_schema.up.sql", "000003_telemetry_series_freshness.up.sql", "000004_telemetry_delivery.up.sql", "000009_telemetry_rollup_flag.up.sql", "000016_synology_polling.up.sql", "000017_synology_snmp_version.up.sql", "000018_synology_tracked_metrics.up.sql"}
 	for _, name := range append(migrations, extraMigrations...) {
 		migration, readErr := os.ReadFile(filepath.Join("..", "..", "migrations", name))
 		if readErr != nil {
