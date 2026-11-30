@@ -106,19 +106,23 @@ function UserMenu({ user, onNavigate, onLogout, compact }: { user: ShellUser; on
 
 function DeviceSwitcher({ devices }: { devices: SummaryDevice[] | null }) {
   const [scope, setScope] = useAtom(deviceScopeAtom)
-  const agents = (devices ?? []).filter((device) => device.agentId)
-  const current = agents.find((device) => device.agentId === scope)
+  const agents = (devices ?? []).flatMap((device) => device.agentId ? [{ ...device, agentId: device.agentId }] : [])
+  const current = scope.length === 1 ? agents.find((device) => device.agentId === scope[0]) : undefined
+  const label = current?.name ?? (scope.length ? `${scope.length} device${scope.length === 1 ? '' : 's'}` : 'All devices')
   const tone = current ? (current.status === 'healthy' ? 'ok' : current.status === 'stale' ? 'warn' : 'crit') : 'ok'
   return <Menu position="bottom-end" width={240} withinPortal>
     <Menu.Target>
-      <UnstyledButton className="vg-scope" aria-label={`Device scope: ${current?.name ?? 'All devices'}`}>
-        <span className="vg-status-dot" data-tone={tone} aria-hidden="true" /><span className="vg-scope-label">{current?.name ?? 'All devices'}</span><IconChevronDown size={14} aria-hidden="true" />
+      <UnstyledButton className="vg-scope" aria-label={`Device scope: ${label}`}>
+        <span className="vg-status-dot" data-tone={tone} aria-hidden="true" /><span className="vg-scope-label">{label}</span><IconChevronDown size={14} aria-hidden="true" />
       </UnstyledButton>
     </Menu.Target>
     <Menu.Dropdown>
-      <Menu.Label>Show containers and updates for</Menu.Label>
-      <Menu.Item rightSection={!scope ? <IconCheck size={14} /> : null} onClick={() => setScope(null)}>All devices</Menu.Item>
-      {agents.map((device) => <Menu.Item key={device.id} rightSection={scope === device.agentId ? <IconCheck size={14} /> : null} onClick={() => setScope(device.agentId ?? null)}>{device.name}</Menu.Item>)}
+      <Menu.Label>Show containers, stacks, and updates for</Menu.Label>
+      <Menu.Item rightSection={!scope.length ? <IconCheck size={14} /> : null} onClick={() => setScope([])}>All devices</Menu.Item>
+      {agents.map(({ id, agentId, name }) => {
+        const selected = scope.includes(agentId)
+        return <Menu.Item key={id} role="menuitemcheckbox" aria-checked={selected} closeMenuOnClick={false} rightSection={selected ? <IconCheck size={14} /> : null} onClick={() => setScope(selected ? scope.filter((value) => value !== agentId) : [...scope, agentId])}>{name}</Menu.Item>
+      })}
     </Menu.Dropdown>
   </Menu>
 }

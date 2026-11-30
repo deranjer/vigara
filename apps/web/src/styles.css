@@ -246,8 +246,10 @@ code, kbd, pre, samp { font-family: var(--mantine-font-family-monospace); }
 .vg-mono { font-family: var(--mantine-font-family-monospace); font-size: 12.5px; }
 .vg-nowrap { white-space: nowrap; }
 .vg-grow { flex: 1; }
-.vg-filterbar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.vg-filterbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
 .vg-filter { flex: 0 1 280px; min-width: 180px; }
+.vg-device-filter { flex: 0 1 240px; min-width: 160px; max-width: 100%; }
+.vg-device-filter-options { max-height: 14rem; overflow-y: auto; padding: 2px; }
 .vg-container-table td .vg-ellipsis { max-width: 300px; }
 .vg-container-table tr[data-open] { background: var(--mantine-primary-color-light); }
 .vg-group-row td { padding-top: 10px !important; padding-bottom: 6px !important; background: var(--vg-canvas); }

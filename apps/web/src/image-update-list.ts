@@ -1,3 +1,5 @@
+import { matchesDevice } from './scope'
+
 export type ImageUpdateRow = {
   agentId: string
   containerId: string
@@ -8,8 +10,8 @@ export type ImageUpdateRow = {
   result: { name: string; image: string; runningImage?: string; status: string; platform?: string }
 }
 export type ImageUpdateSort = 'container' | 'device' | 'image' | 'status' | 'checked'
-export type ImageUpdateFilters = { search: string; device: string; status: string; scope: string; sort: ImageUpdateSort; descending: boolean }
-export const defaultImageUpdateFilters: ImageUpdateFilters = { search: '', device: '', status: 'noncurrent', scope: '', sort: 'container', descending: false }
+export type ImageUpdateFilters = { search: string; devices: readonly string[]; status: string; scope: string; sort: ImageUpdateSort; descending: boolean }
+export const defaultImageUpdateFilters: ImageUpdateFilters = { search: '', devices: [], status: 'noncurrent', scope: '', sort: 'container', descending: false }
 const compareText = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' })
 const statusRank: Record<string, number> = { available: 0, unknown: 1, pinned: 2, current: 3, ignored: 4 }
 const statusOf = (item: ImageUpdateRow) => item.ignored ? 'ignored' : item.result.status
@@ -17,7 +19,7 @@ const statusOf = (item: ImageUpdateRow) => item.ignored ? 'ignored' : item.resul
 export function selectImageUpdates<T extends ImageUpdateRow>(items: T[], filters: ImageUpdateFilters): T[] {
   const search = filters.search.trim().toLocaleLowerCase()
   return items.filter(item => {
-    if (filters.device && item.agentId !== filters.device) return false
+    if (!matchesDevice(filters.devices, item.agentId)) return false
     if (filters.status === 'noncurrent' ? statusOf(item) === 'current' : filters.status && statusOf(item) !== filters.status) return false
     if (filters.scope === 'managed' && !item.stackId || filters.scope === 'external' && item.stackId) return false
     return !search || [item.result.name, item.containerId, item.device, item.result.image, item.result.runningImage, item.result.platform, item.stackId].some(value => value?.toLocaleLowerCase().includes(search))

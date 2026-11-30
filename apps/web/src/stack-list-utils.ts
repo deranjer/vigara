@@ -26,9 +26,9 @@ export function stackStatus(stack: StackSummary) {
   if (stack.deploymentStatus === 'succeeded') return (stack.digest && stack.deploymentDigest ? stack.digest === stack.deploymentDigest : stack.deploymentCommit === stack.commit) ? 'Deployed' : 'Saved changes'
   return stack.imported ? 'Imported' : 'Not deployed'
 }
-export function filterStacks(stacks: StackSummary[], query: string, device: string, sort: string) {
+export function filterStacks(stacks: StackSummary[], query: string, sort: string) {
   const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
-  return stacks.filter((stack) => (!device || stack.agentId === device) && words.every((word) => [stack.id, stack.name, stack.projectName, stack.deviceName ?? '', stackStatus(stack)].join(' ').toLocaleLowerCase().includes(word)))
+  return stacks.filter((stack) => words.every((word) => [stack.id, stack.name, stack.projectName, stack.deviceName ?? '', stackStatus(stack)].join(' ').toLocaleLowerCase().includes(word)))
     .sort((a, b) => (sort === 'device' ? (a.deviceName ?? '').localeCompare(b.deviceName ?? '') : sort === 'status' ? stackStatus(a).localeCompare(stackStatus(b)) : 0) || (a.name || a.id).localeCompare(b.name || b.id))
 }
 

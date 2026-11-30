@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { excludedFromBulk, filterStacks, stackActionBlocker, stackActionTargets, stackContainers, stackRuntimeBadge, stackStatus, type StackSummary } from './stack-list-utils'
 const sample = (changes: Partial<StackSummary> = {}): StackSummary => ({ id: 'media', name: 'Home media', projectName: 'media', agentId: 'host-1', deviceName: 'Living room', commit: 'a', valid: true, assigned: true, serviceCount: 2, ...changes })
 describe('stack list', () => {
- it('searches across name, project, device and deployment status, with a device filter', () => {
+ it('searches across name, project, device and deployment status', () => {
   const stacks = [sample(), sample({ id: 'backup', name: 'Backup', projectName: 'backup', agentId: 'host-2', deviceName: 'Office', deploymentStatus: 'failed' })]
-  expect(filterStacks(stacks, 'office failed', '', 'name').map((s) => s.id)).toEqual(['backup'])
-  expect(filterStacks(stacks, 'media', 'host-2', 'name')).toEqual([])
-  expect(filterStacks(stacks, 'living', 'host-1', 'name')).toHaveLength(1)
+  expect(filterStacks(stacks, 'office failed', 'name').map((s) => s.id)).toEqual(['backup'])
+  expect(filterStacks(stacks, 'office media', 'name')).toEqual([])
+  expect(filterStacks(stacks, 'living', 'name')).toHaveLength(1)
  })
  it('counts only containers on the assigned device and matching project', () => {
   const result = stackContainers(sample(), [{ agentId: 'host-1', name: 'A', state: 'ok', containers: [{ project: 'media', state: 'running' }, { project: 'media', state: 'exited' }, { project: 'other', state: 'running' }] }, { agentId: 'host-2', name: 'B', state: 'ok', containers: [{ project: 'media', state: 'running' }] }])

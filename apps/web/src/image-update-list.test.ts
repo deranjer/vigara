@@ -6,8 +6,9 @@ const row = (id: string, patch: Partial<ImageUpdateRow> = {}): ImageUpdateRow =>
 describe('image update table', () => {
   it('combines device, status, scope, and case-insensitive image search', () => {
     const match = row('web2')
-    const items = [match, row('web3', { agentId: 'host-b' }), row('web4', { stackId: '' }), row('web5', { ignored: true })]
-    expect(selectImageUpdates(items, { ...defaultImageUpdateFilters, search: ' APP:STABLE ', device: 'host-a', status: 'available', scope: 'managed' })).toEqual([match])
+    const otherMatch = row('web3', { agentId: 'host-b' })
+    const items = [match, otherMatch, row('web4', { stackId: '' }), row('web5', { ignored: true }), row('web6', { agentId: 'host-c' })]
+    expect(selectImageUpdates(items, { ...defaultImageUpdateFilters, search: ' APP:STABLE ', devices: ['host-a', 'host-b'], status: 'available', scope: 'managed' })).toEqual([match, otherMatch])
   })
   it('searches running references and filters ignored containers by their visible status', () => {
     const ignored = row('web', { ignored: true, result: { name: 'web', image: 'app:stable', runningImage: 'app@sha256:abc', status: 'available' } })

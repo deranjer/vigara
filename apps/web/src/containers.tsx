@@ -1,15 +1,16 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { Alert, Button, Checkbox, Group, Loader, Menu, SegmentedControl, Table, Text, TextInput, Title, UnstyledButton } from '@mantine/core'
 import { IconChevronRight, IconColumns3, IconDots, IconSearch } from '@tabler/icons-react'
-import { useAtom } from 'jotai'
+import { useAtomValue } from 'jotai'
 import { BulkBar } from './container-actions'
 import { ContainerDetail } from './container-detail'
 import { imageRef, matchesSearch, matchesState, rowTone, stackGroups, stateFilterCounts, stateText, usageByContainer, usageKey, type StateFilter, type Usage } from './container-list-utils'
 import { ContainerPanel } from './container-panel'
 import { canManage, fleetRows, formatBytes, portSummary, type FleetRow, type HostEntry } from './container-utils'
+import { DeviceFilter } from './device-filter'
 import { loadAllDevices } from './device-types'
 import { route as routeOf, type Route } from './route'
-import { deviceScopeAtom } from './scope'
+import { deviceScopeAtom, matchesDevice } from './scope'
 
 type Props = { route: Route; role: string; onNavigate: (route: Route) => void }
 type PingResult = { state: 'running' } | { state: 'ok'; roundTripMillis: number } | { state: 'error'; message: string }
@@ -70,7 +71,7 @@ export function Containers({ route, role, onNavigate }: Props) {
 
 function Fleet({ hosts, error, role, refresh, onNavigate, open }: { hosts: HostEntry[] | null; error: string; role: string; refresh: () => Promise<void>; onNavigate: (route: Route) => void; open: { hostId: string; reference: string } | null }) {
   const [search, setSearch] = useState('')
-  const [scope, setScope] = useAtom(deviceScopeAtom)
+  const scope = useAtomValue(deviceScopeAtom)
   const [state, setState] = useState<StateFilter>('all')
   const [layout, setLayout] = useState<Layout>(() => stored<{ layout: Layout }>('vigara.containers.view', { layout: 'stack' }).layout)
   const [columns, setColumns] = useState<Columns>(() => stored<Columns>('vigara.containers.columns', { cpu: false, memory: false }))
@@ -80,19 +81,21 @@ function Fleet({ hosts, error, role, refresh, onNavigate, open }: { hosts: HostE
   const usage = useUsage(columns.cpu || columns.memory || open !== null)
 
   const allRows = useMemo(() => fleetRows(hosts ?? []), [hosts])
-  const scoped = useMemo(() => allRows.filter((row) => !scope || row.hostId === scope), [allRows, scope])
+  const devices = useMemo(() => new Map(hosts?.map((host) => [host.agentId, host.name])), [hosts])
+  const scoped = useMemo(() => allRows.filter((row) => matchesDevice(scope, row.hostId)), [allRows, scope])
   const counts = useMemo(() => stateFilterCounts(scoped), [scoped])
   const rows = useMemo(() => scoped.filter((row) => matchesState(row, state) && matchesSearch(row, search)), [scoped, state, search])
   const groups = useMemo(() => stackGroups(rows), [rows])
   const hostsWithContainers = new Set(scoped.map((row) => row.hostId)).size
   const showDevice = hostsWithContainers > 1
-  const scopeName = scope ? hosts?.find((h) => h.agentId === scope)?.name ?? 'one device' : null
-  const problemHosts = (hosts ?? []).filter((h) => h.state !== 'ok' && (!scope || h.agentId === scope))
+  const deviceCount = scope.length || hostsWithContainers
+  const scopeName = scope.length === 1 ? devices.get(scope[0]) : undefined
+  const problemHosts = (hosts ?? []).filter((h) => h.state !== 'ok' && matchesDevice(scope, h.agentId))
 
   const key = (row: FleetRow) => `${row.hostId}/${row.id}`
   const selectable = (row: FleetRow) => canManage(role, row.hostTier)
   const showSelect = scoped.some(selectable)
-  const chosen = allRows.filter((row) => selected.has(key(row)))
+  const chosen = scoped.filter((row) => selected.has(key(row)))
   const toggle = (row: FleetRow, on: boolean) => setSelected((current) => { const next = new Set(current); if (on) next.add(key(row)); else next.delete(key(row)); return next })
   const toggleMany = (list: FleetRow[], on: boolean) => setSelected((current) => { const next = new Set(current); for (const row of list.filter(selectable)) { if (on) next.add(key(row)); else next.delete(key(row)) } return next })
   // Containers are opened by name, which survives a recreate; the ID changes.
@@ -133,7 +136,7 @@ function Fleet({ hosts, error, role, refresh, onNavigate, open }: { hosts: HostE
     <Group justify="space-between" align="flex-end" mb="md">
       <div>
         <Title order={1}>Containers</Title>
-        <Text size="sm" c="dimmed" mt={4}>{hosts === null ? 'Loading…' : `${scoped.length} on ${scopeName ?? `${hostsWithContainers} device${hostsWithContainers === 1 ? '' : 's'}`}`}{scopeName && <> · <a href="#" onClick={(e) => { e.preventDefault(); setScope(null) }}>show all devices</a></>}</Text>
+        <Text size="sm" c="dimmed" mt={4}>{hosts === null ? 'Loading…' : `${scoped.length} on ${scopeName ?? `${deviceCount} device${deviceCount === 1 ? '' : 's'}`}`}</Text>
       </div>
       <Group gap="xs">
         {Object.entries(pings).map(([agentId, result]) => <Text key={agentId} size="xs" c={result.state === 'error' ? 'red' : 'dimmed'}>{hosts?.find((h) => h.agentId === agentId)?.name}: {result.state === 'running' ? '…' : result.state === 'ok' ? `${result.roundTripMillis} ms` : 'no answer'}</Text>)}
@@ -153,6 +156,7 @@ function Fleet({ hosts, error, role, refresh, onNavigate, open }: { hosts: HostE
 
     <div className="vg-toolbar vg-filterbar">
       <TextInput size="xs" leftSection={<IconSearch size={14} />} placeholder="Filter by name, image, port…" value={search} onChange={(event) => setSearch(event.currentTarget.value)} className="vg-filter" aria-label="Filter containers" />
+      <DeviceFilter devices={devices} toolbar />
       <SegmentedControl size="xs" value={state} onChange={(v) => setState(v as StateFilter)} aria-label="State" data={(['all', 'running', 'stopped', 'unhealthy'] as const).map((value) => ({ value, label: `${value[0].toUpperCase()}${value.slice(1)} ${counts[value]}` }))} />
       <span className="vg-grow" />
       <SegmentedControl size="xs" value={layout} onChange={(v) => { setLayout(v as Layout); store('vigara.containers.view', { layout: v }) }} data={[{ value: 'stack', label: 'By stack' }, { value: 'flat', label: 'Flat' }]} aria-label="Grouping" />
