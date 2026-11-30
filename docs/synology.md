@@ -10,6 +10,12 @@
 
 If the first poll fails, verify that the server process or container can reach the NAS and that DSM sees an allowed source address. After server polling is working, remove the optional Synology environment variables from the old polling agent if you were using one. Existing samples from that agent remain on its record.
 
+### Track an OID from the MIB browser
+
+Choose **Track this OID** beside a numeric value and give it a name and optional unit. Vigara polls that exact instance once per minute and shows the named series under **Metrics → Explore history**. Gauges show the sampled value. SNMP counters show change per second after two readings. A decrease, such as a reset or wrap, starts a new baseline.
+
+An administrator can pause or resume tracking from **Tracked OIDs**. Paused entries keep their history and free up an active slot. Each NAS supports 16 active OIDs and 64 saved definitions. To track multiple rows in a table, select each exact instance.
+
 ## Optional monitoring from an enrolled agent
 
 This integration targets a Synology DS923+ running DSM 7.4.1-90080. DSM 7.4 documents SNMP v1, v2c, and v3 support. The Vigira agent currently uses read-only SNMP v2c and Synology's documented System and Disk MIB objects; it does not use private DSM endpoints or shell access. Synology's MIB guide documents system partition status and NAS temperature, and per-disk deployment status and temperature. Disk status is the DSM deployment state, not a SMART, RAID, storage-pool, or volume health verdict. The collector accepts system status 1 (normal) and 2 (failed), and disk statuses 1–5; it does not treat unknown values as healthy.

@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/deranjer/vigara/apps/api/internal/auth"
@@ -190,13 +191,14 @@ type Series struct {
 	Points []Point         `json:"points"`
 }
 type History struct {
-	Range             string    `json:"range"`
-	WindowStart       time.Time `json:"windowStart"`
-	WindowEnd         time.Time `json:"windowEnd"`
-	Metrics           []string  `json:"metrics"`
-	Series            []Series  `json:"series"`
-	ResolutionSeconds int64     `json:"resolutionSeconds"`
-	Resolution        string    `json:"resolution"`
+	MetricLabels      map[string]string `json:"metricLabels,omitempty"`
+	Range             string            `json:"range"`
+	WindowStart       time.Time         `json:"windowStart"`
+	WindowEnd         time.Time         `json:"windowEnd"`
+	Metrics           []string          `json:"metrics"`
+	Series            []Series          `json:"series"`
+	ResolutionSeconds int64             `json:"resolutionSeconds"`
+	Resolution        string            `json:"resolution"`
 }
 
 func (h *Handler) history(w http.ResponseWriter, r *http.Request) {
@@ -295,8 +297,13 @@ func (h *Handler) history(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "device has too many distinct metrics to list", 422)
 		return
 	}
+	labels, err := h.trackedMetricLabels(r.Context(), deviceID, metrics)
+	if err != nil {
+		http.Error(w, "could not load tracked metric names", 500)
+		return
+	}
 	if len(metricNames) == 0 {
-		writeJSON(w, History{Range: rangeName, WindowStart: windowStart, WindowEnd: windowEnd, Metrics: metrics, Series: []Series{}})
+		writeJSON(w, History{MetricLabels: labels, Range: rangeName, WindowStart: windowStart, WindowEnd: windowEnd, Metrics: metrics, Series: []Series{}})
 		return
 	}
 	for _, metric := range metricNames {
@@ -353,7 +360,7 @@ func (h *Handler) history(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.pool.Query(r.Context(), `WITH device_agents AS (SELECT id FROM active_device_telemetry_sources WHERE device_id=$1)`+withRolledHours+`, raw AS (
 		SELECT t.observed_at AS at,m->>'name' name,COALESCE(m->>'unit',CASE m->>'name' WHEN 'cpu_used_percent' THEN '%' WHEN 'memory_available_bytes' THEN 'By' WHEN 'memory_total_bytes' THEN 'By' WHEN 'memory_used_percent' THEN '%' WHEN 'uptime_seconds' THEN 's' WHEN 'filesystem_total_bytes' THEN 'By' WHEN 'filesystem_free_bytes' THEN 'By' WHEN 'network_receive_bytes_per_second' THEN 'By/s' WHEN 'network_send_bytes_per_second' THEN 'By/s' WHEN 'disk_read_bytes_per_second' THEN 'By/s' WHEN 'disk_write_bytes_per_second' THEN 'By/s' ELSE '' END) unit,COALESCE(NULLIF(m->'labels','null'::jsonb),'{}'::jsonb) labels,(m->>'value')::double precision value,NULL::double precision min,NULL::double precision max,1::bigint samples,$4::bigint source_resolution
 	 FROM agent_telemetry t JOIN device_agents a ON a.id=t.agent_id CROSS JOIN LATERAL jsonb_array_elements(COALESCE(t.payload->'metrics','[]'::jsonb)) m WHERE t.observed_at >= $2 AND t.observed_at <= $3 AND m->>'name'=ANY($5::text[])`+rawFilter+`
-		UNION ALL SELECT r.bucket_start,r.metric_name,CASE r.metric_name WHEN 'cpu_used_percent' THEN '%' WHEN 'memory_available_bytes' THEN 'By' WHEN 'memory_total_bytes' THEN 'By' WHEN 'memory_used_percent' THEN '%' WHEN 'uptime_seconds' THEN 's' WHEN 'filesystem_total_bytes' THEN 'By' WHEN 'filesystem_free_bytes' THEN 'By' WHEN 'network_receive_bytes_per_second' THEN 'By/s' WHEN 'network_send_bytes_per_second' THEN 'By/s' WHEN 'disk_read_bytes_per_second' THEN 'By/s' WHEN 'disk_write_bytes_per_second' THEN 'By/s' WHEN 'synology_temperature_celsius' THEN 'Cel' WHEN 'synology_disk_temperature_celsius' THEN 'Cel' WHEN 'synology_system_status' THEN '1' WHEN 'synology_disk_status' THEN '1' WHEN 'docker_cpu_capacity_used_percent' THEN '%' WHEN 'docker_memory_usage_bytes' THEN 'By' WHEN 'docker_memory_limit_bytes' THEN 'By' WHEN 'docker_memory_used_percent' THEN '%' WHEN 'docker_network_receive_bytes_per_second' THEN 'By/s' WHEN 'docker_network_transmit_bytes_per_second' THEN 'By/s' ELSE '' END,r.labels,r.sum_value/r.sample_count,r.min_value,r.max_value,r.sample_count,3600::bigint FROM telemetry_metric_rollups r JOIN device_agents a ON a.id=r.agent_id WHERE r.bucket_start >= $2 AND r.bucket_start + interval '1 hour' <= $3 AND r.metric_name=ANY($5::text[])`+rollupFilter+`
+		UNION ALL SELECT r.bucket_start,r.metric_name,CASE r.metric_name WHEN 'cpu_used_percent' THEN '%' WHEN 'memory_available_bytes' THEN 'By' WHEN 'memory_total_bytes' THEN 'By' WHEN 'memory_used_percent' THEN '%' WHEN 'uptime_seconds' THEN 's' WHEN 'filesystem_total_bytes' THEN 'By' WHEN 'filesystem_free_bytes' THEN 'By' WHEN 'network_receive_bytes_per_second' THEN 'By/s' WHEN 'network_send_bytes_per_second' THEN 'By/s' WHEN 'disk_read_bytes_per_second' THEN 'By/s' WHEN 'disk_write_bytes_per_second' THEN 'By/s' WHEN 'synology_temperature_celsius' THEN 'Cel' WHEN 'synology_disk_temperature_celsius' THEN 'Cel' WHEN 'synology_system_status' THEN '1' WHEN 'synology_disk_status' THEN '1' WHEN 'docker_cpu_capacity_used_percent' THEN '%' WHEN 'docker_memory_usage_bytes' THEN 'By' WHEN 'docker_memory_limit_bytes' THEN 'By' WHEN 'docker_memory_used_percent' THEN '%' WHEN 'docker_network_receive_bytes_per_second' THEN 'By/s' WHEN 'docker_network_transmit_bytes_per_second' THEN 'By/s' ELSE COALESCE(CASE WHEN config.kind='counter' THEN COALESCE(NULLIF(config.unit,''),'1') || '/s' ELSE config.unit END,'') END,r.labels,r.sum_value/r.sample_count,r.min_value,r.max_value,r.sample_count,3600::bigint FROM telemetry_metric_rollups r JOIN device_agents a ON a.id=r.agent_id LEFT JOIN synology_tracked_metrics config ON config.device_id=$1 AND config.metric_name=r.metric_name WHERE r.bucket_start >= $2 AND r.bucket_start + interval '1 hour' <= $3 AND r.metric_name=ANY($5::text[])`+rollupFilter+`
 	), binned AS (SELECT CASE WHEN raw.source_resolution=3600 AND $4<3600 THEN raw.at ELSE GREATEST(date_bin(($4 * interval '1 second'),raw.at,$6::timestamptz),$2::timestamptz) END at,name,unit,labels,sum(value*samples)/sum(samples) value,min(COALESCE(min,value)) min,max(COALESCE(max,value)) max,sum(samples)::bigint samples,GREATEST(max(source_resolution),$4)::bigint source_resolution FROM raw GROUP BY 1,2,3,4)
 	SELECT at,name,unit,labels,value,min,max,samples,source_resolution FROM binned WHERE at <= $3 ORDER BY name,labels,at LIMIT 20001`, deviceID, windowStart, windowEnd, binSeconds, metricNames, binOrigin)
 	if err != nil {
@@ -416,7 +423,7 @@ func (h *Handler) history(w http.ResponseWriter, r *http.Request) {
 	if binSeconds > 3600 {
 		resolution = strconv.FormatInt(binSeconds/3600, 10) + "-hour chart summaries from retained hourly data; zoom in for finer detail"
 	}
-	writeJSON(w, History{Range: rangeName, WindowStart: windowStart, WindowEnd: windowEnd, Metrics: metrics, Series: out, ResolutionSeconds: effectiveResolution, Resolution: resolution})
+	writeJSON(w, History{MetricLabels: labels, Range: rangeName, WindowStart: windowStart, WindowEnd: windowEnd, Metrics: metrics, Series: out, ResolutionSeconds: effectiveResolution, Resolution: resolution})
 }
 
 // Storage keeps hourly detail for a year. Wide charts may combine hours to
@@ -476,6 +483,32 @@ const metricNamesSQL = `SELECT metric_name FROM (
 
 var uuidRE = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 var metricRE = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+
+func (h *Handler) trackedMetricLabels(ctx context.Context, deviceID string, metrics []string) (map[string]string, error) {
+	var custom []string
+	for _, name := range metrics {
+		if strings.HasPrefix(name, "snmp_custom_") {
+			custom = append(custom, name)
+		}
+	}
+	if len(custom) == 0 {
+		return nil, nil
+	}
+	rows, err := h.pool.Query(ctx, `SELECT metric_name,display_name FROM synology_tracked_metrics WHERE device_id=$1 AND metric_name=ANY($2::text[])`, deviceID, custom)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	labels := make(map[string]string, len(custom))
+	for rows.Next() {
+		var name, label string
+		if err := rows.Scan(&name, &label); err != nil {
+			return nil, err
+		}
+		labels[name] = label
+	}
+	return labels, rows.Err()
+}
 
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")

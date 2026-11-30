@@ -61,6 +61,9 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/inventory/synology", s.save)
 	mux.HandleFunc("PUT /api/inventory/synology/{deviceID}", s.save)
 	mux.HandleFunc("POST /api/inventory/synology/{deviceID}/browse", s.browse)
+	mux.HandleFunc("GET /api/inventory/synology/{deviceID}/tracked", s.listTracked)
+	mux.HandleFunc("POST /api/inventory/synology/{deviceID}/tracked", s.addTracked)
+	mux.HandleFunc("PATCH /api/inventory/synology/{deviceID}/tracked/{metricID}", s.setTrackedEnabled)
 }
 
 type monitorInput struct {
@@ -251,6 +254,9 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request) {
 		}
 	} else if err == nil && sealed != nil {
 		_, err = tx.Exec(ctx, `UPDATE synology_monitors SET address=$2::text::inet,credentials=$3,snmp_version=$4,next_poll_at=now() WHERE device_id=$1`, deviceID, input.Address, sealed, input.Version)
+		if err == nil {
+			_, err = tx.Exec(ctx, `UPDATE synology_tracked_metrics SET prior_counter=NULL,prior_bits=NULL,prior_at=NULL WHERE device_id=$1`, deviceID)
+		}
 	}
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.ConstraintName == "synology_monitors_address_key" {
@@ -342,7 +348,10 @@ func (s *Service) pollNext(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	snapshot := s.collect(ctx, deviceID, address, version, sealed)
+	snapshot, err := s.collect(ctx, tx, deviceID, address, version, sealed)
+	if err != nil {
+		return false, err
+	}
 	if err = telemetry.RecordServerPoll(ctx, tx, deviceID, snapshot, len(snapshot.Metrics) > 0); err != nil {
 		return false, err
 	}
@@ -377,7 +386,7 @@ func (s *Service) collector(deviceID, address, version string, sealed []byte) (*
 	return synology.New(config)
 }
 
-func (s *Service) collect(ctx context.Context, deviceID, address, version string, sealed []byte) protocol.TelemetrySnapshot {
+func (s *Service) collect(ctx context.Context, tx pgx.Tx, deviceID, address, version string, sealed []byte) (protocol.TelemetrySnapshot, error) {
 	snapshot := protocol.TelemetrySnapshot{
 		ProtocolVersion: protocol.CurrentVersion, ID: rand.Text(), ObservedAt: time.Now().UTC(),
 		Host: protocol.HostSummary{OS: "synology"}, Metrics: []protocol.TelemetryMetric{},
@@ -389,7 +398,7 @@ func (s *Service) collect(ctx context.Context, deviceID, address, version string
 	collector, err := s.collector(deviceID, address, version, sealed)
 	if err != nil {
 		addError("SNMP credentials could not be loaded. Enter them again in device settings.")
-		return snapshot
+		return snapshot, nil
 	}
 	result, err := collector.Collect(ctx)
 	if err != nil {
@@ -410,5 +419,10 @@ func (s *Service) collect(ctx context.Context, deviceID, address, version string
 	for _, message := range result.Errors {
 		addError(message)
 	}
-	return snapshot
+	custom, err := pollTracked(ctx, tx, deviceID, collector, snapshot.ObservedAt)
+	if err != nil {
+		return snapshot, err
+	}
+	snapshot.Metrics = append(snapshot.Metrics, custom...)
+	return snapshot, nil
 }

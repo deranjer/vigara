@@ -182,3 +182,83 @@ func TestSynologyMonitorInventoryAndHistory(t *testing.T) {
 		t.Fatalf("device deletion left telemetry: %v, %v", remaining, err)
 	}
 }
+
+func TestTrackedSynologyOIDRetainsNamedHistoryAfterPausing(t *testing.T) {
+	pool := inventoryTestPool(t)
+	ctx := context.Background()
+	service := auth.NewService(pool, db.New(pool))
+	session, err := service.CreateFirstUser(ctx, "track-admin", "Track Admin", "correct horse battery", "correct horse battery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	monitors, err := snmpmonitor.New(pool, service, base64.StdEncoding.EncodeToString(make([]byte, 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	NewHandler(pool, service).Register(mux)
+	monitors.Register(mux)
+	request := func(method, path, body string, status int, login bool) []byte {
+		t.Helper()
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		if login {
+			r.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: session.Token})
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if w.Code != status {
+			t.Fatalf("%s %s: status=%d want=%d body=%s", method, path, w.Code, status, w.Body)
+		}
+		return w.Body.Bytes()
+	}
+	var monitor struct{ ID string }
+	if err := json.Unmarshal(request("POST", "/api/inventory/synology", `{"name":"NAS","address":"192.168.10.20","community":"fixture"}`, 201, true), &monitor); err != nil {
+		t.Fatal(err)
+	}
+	trackedPath := "/api/inventory/synology/" + monitor.ID + "/tracked"
+	request("GET", trackedPath, "", 401, false)
+	request("POST", trackedPath, `{"oid":"*","name":"bad"}`, 400, true)
+	var metricID, metricName string
+	if err = pool.QueryRow(ctx, `INSERT INTO synology_tracked_metrics(device_id,oid,display_name,unit,kind)
+    VALUES($1,'.1.3.6.1.2.1.2.2.1.10.2','Uplink bytes','By','counter') RETURNING id::text,metric_name`, monitor.ID).Scan(&metricID, &metricName); err != nil {
+		t.Fatal(err)
+	}
+	if body := request("GET", trackedPath, "", 200, true); !strings.Contains(string(body), "Uplink bytes") {
+		t.Fatalf("missing tracked metric: %s", body)
+	}
+	request("POST", trackedPath, `{"oid":"1.3.6.1.2.1.2.2.1.10.2","name":"duplicate"}`, 409, true)
+
+	earlier := time.Now().UTC().Add(-48 * time.Hour).Truncate(time.Hour)
+	if _, err = pool.Exec(ctx, `INSERT INTO telemetry_metric_rollups(agent_id,metric_name,bucket_start,sample_count,sum_value,min_value,max_value)
+    VALUES($1,$2,$3,1,42,42,42)`, monitor.ID, metricName, earlier); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	snapshot := protocol.TelemetrySnapshot{ID: "tracked-sample", ObservedAt: time.Now().UTC().Add(-time.Minute),
+		Metrics: []protocol.TelemetryMetric{{Name: metricName, Unit: "By/s", Value: 55}},
+	}
+	if err = telemetry.RecordServerPoll(ctx, tx, monitor.ID, snapshot, true); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	request("PATCH", trackedPath+"/"+metricID, `{"enabled":false}`, 204, true)
+	if body := request("GET", trackedPath, "", 200, true); !strings.Contains(string(body), `"enabled":false`) {
+		t.Fatalf("tracking state did not persist: %s", body)
+	}
+	var result History
+	route := "/api/inventory/devices/" + monitor.ID + "/history?range=7d&metrics=" + metricName
+	if err := json.Unmarshal(request("GET", route, "", 200, true), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.MetricLabels[metricName] != "Uplink bytes" || len(result.Series) != 1 ||
+		result.Series[0].Unit != "By/s" || len(result.Series[0].Points) != 2 {
+		t.Fatalf("custom rate did not preserve name, units, or history: %+v", result)
+	}
+	request("PATCH", trackedPath+"/"+metricID, `{"enabled":true}`, 204, true)
+}

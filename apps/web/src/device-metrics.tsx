@@ -9,7 +9,7 @@ import { Panel } from './ui'
 
 type Point = { at: string; value: number | null; min?: number; max?: number; samples: number; resolutionSeconds?: number }
 type Series = { name: string; unit: string; labels: Record<string, string>; points: Point[] }
-type History = { range: string; windowStart: string; windowEnd: string; metrics: string[]; series: Series[]; resolutionSeconds: number; resolution: string }
+type History = { metricLabels?: Record<string, string>; range: string; windowStart: string; windowEnd: string; metrics: string[]; series: Series[]; resolutionSeconds: number; resolution: string }
 type Interval = { start: string; end: string }
 
 export const metricRanges = [{ label: '1h', value: '1h' }, { label: '6h', value: '6h' }, { label: '24h', value: '24h' }, { label: '7d', value: '7d' }, { label: '30d', value: '30d' }, { label: '90d', value: '90d' }, { label: '1y', value: '365d' }]
@@ -41,12 +41,12 @@ export function DeviceMetrics({ device }: { device: Device }) {
     </Group>
     {!!device.collectionErrors?.length && <Alert color="red" title="Collection errors">{device.collectionErrors.map((item, index) => <Text key={`${item.capability}-${index}`} size="sm">{item.capability}: {item.message}</Text>)}</Alert>}
     {device.source !== 'synology-snmp' && <DeviceMonitoring key={device.id} device={device} range={range} rateUnit={rateUnit} />}
-    <HistoryExplorer key={`history-${device.id}`} deviceId={device.id} range={range} rateUnit={rateUnit} />
+    <HistoryExplorer key={`history-${device.id}`} deviceId={device.id} range={range} rateUnit={rateUnit} observedAt={device.source === 'synology-snmp' ? device.telemetryObservedAt : undefined} />
   </Stack>
 }
 
 /** Overlay up to five metrics over the range, or over a custom interval chosen by dragging across the chart. */
-function HistoryExplorer({ deviceId, range, rateUnit }: { deviceId: string; range: string; rateUnit: RateUnit }) {
+function HistoryExplorer({ deviceId, range, rateUnit, observedAt }: { deviceId: string; range: string; rateUnit: RateUnit; observedAt?: string | null }) {
   const [history, setHistory] = useState<History | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -73,7 +73,7 @@ function HistoryExplorer({ deviceId, range, rateUnit }: { deviceId: string; rang
       .catch((cause: unknown) => { if (active) setError(cause instanceof Error ? cause.message : 'Could not load metric history.') })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [deviceId, range, metricNames, zoom, retry])
+  }, [deviceId, range, metricNames, zoom, retry, observedAt])
 
   function applyCustom() {
     const start = new Date(customStart); const end = new Date(customEnd)
@@ -102,7 +102,7 @@ function HistoryExplorer({ deviceId, range, rateUnit }: { deviceId: string; rang
         : history.metrics.length === 0 ? <Text c="dimmed" size="sm">No measurements were recorded during this range.</Text>
         : <>
           <Checkbox.Group value={metricNames} onChange={(values) => setMetricNames(values.slice(0, 5))} description="Up to five metrics. Each label variant (a disk, an interface, a container) is its own line.">
-            <Group gap="sm" mt={6}>{history.metrics.map((name) => <Checkbox size="xs" key={name} value={name} label={prettyName(name)} disabled={!metricNames.includes(name) && metricNames.length >= 5} />)}</Group>
+            <Group gap="sm" mt={6}>{history.metrics.map((name) => <Checkbox size="xs" key={name} value={name} label={history.metricLabels?.[name] ?? prettyName(name)} disabled={!metricNames.includes(name) && metricNames.length >= 5} />)}</Group>
           </Checkbox.Group>
           <Checkbox size="xs" label="Normalize each line to 0–100%" checked={normalized || mixedUnits} disabled={mixedUnits} onChange={(event) => setNormalized(event.currentTarget.checked)} />
           {history.series.length > 64 && <Alert color="yellow">More than 64 label variants match. Select fewer metrics to keep the chart readable.</Alert>}
@@ -119,7 +119,7 @@ function HistoryChart({ loading, series, history, normalized, onZoom, rateUnit }
   const rows = useMemo(() => chartRows(series as MetricSeries[], history.resolutionSeconds || 60, useNormalized, rateUnit), [series, history.resolutionSeconds, useNormalized, rateUnit])
   const [dragStart, setDragStart] = useState<number | null>(null)
   const [dragEnd, setDragEnd] = useState<number | null>(null)
-  const name = (item: Series) => prettyName(item.name) + (Object.keys(item.labels).length ? ` · ${Object.entries(item.labels).map(([key, value]) => labelValue(key, value)).join(', ')}` : '')
+  const name = (item: Series) => (history.metricLabels?.[item.name] ?? prettyName(item.name)) + (Object.keys(item.labels).length ? ` · ${Object.entries(item.labels).map(([key, value]) => labelValue(key, value)).join(', ')}` : '')
   const tooltip = (props: { active?: boolean; payload?: Array<{ dataKey: string; value: number | null; payload: Record<string, number | null> }> }) => {
     if (!props.active || !props.payload?.length) return null
     return <Card withBorder shadow="sm" p="xs">{props.payload.map((item) => {

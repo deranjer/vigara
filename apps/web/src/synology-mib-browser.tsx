@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Alert, Button, Group, Select, Stack, Table, Text, TextInput } from '@mantine/core'
 import { Panel } from './ui'
 import { upgradeStatus } from './synology-status'
+import { canTrackOID, TrackOIDDialog, TrackedOIDList, useTrackedOIDs, type TrackSelection } from './synology-oid-tracking'
 
 const branches = [
   { value: '.1.3.6.1.4.1.6574', label: 'Synology enterprise' },
@@ -59,6 +60,9 @@ export function SynologyMIBBrowser({ deviceId }: { deviceId: string }) {
   const [page, setPage] = useState<Page | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [selection, setSelection] = useState<TrackSelection | null>(null)
+  const tracking = useTrackedOIDs(deviceId)
+  const active = tracking.items?.filter((item) => item.enabled).length ?? 0
 
   async function browse(root: string, pages: string[]) {
     if (busy) return
@@ -87,7 +91,8 @@ export function SynologyMIBBrowser({ deviceId }: { deviceId: string }) {
     void browse(branch === 'custom' ? customRoot.trim() : branch, [''])
   }
 
-  return <Panel title="MIB browser">
+  return <Stack>
+  <Panel title="MIB browser">
     <Stack>
       <Text size="sm" c="dimmed">Read the OIDs exposed to this monitor’s SNMP credentials. Values are fetched live from the NAS.</Text>
       <form onSubmit={submit}>
@@ -108,15 +113,27 @@ export function SynologyMIBBrowser({ deviceId }: { deviceId: string }) {
         </Group>
         {page.rows.length === 0 ? <Text size="sm" c="dimmed">No OIDs returned on this page.</Text> : <Table.ScrollContainer minWidth={580}>
           <Table className="vg-table" verticalSpacing="xs">
-            <Table.Thead><Table.Tr><Table.Th>OID</Table.Th><Table.Th>Type</Table.Th><Table.Th>Value</Table.Th></Table.Tr></Table.Thead>
-            <Table.Tbody>{page.rows.map((row) => <Table.Tr key={row.oid}>
+            <Table.Thead><Table.Tr><Table.Th>OID</Table.Th><Table.Th>Type</Table.Th><Table.Th>Value</Table.Th><Table.Th>Track</Table.Th></Table.Tr></Table.Thead>
+            <Table.Tbody>{page.rows.map((row) => {
+              const saved = tracking.items?.find((item) => item.oid === row.oid)
+              return <Table.Tr key={row.oid}>
               <Table.Td><Text size="sm" ff="monospace" style={{ overflowWrap: 'anywhere' }}>{row.oid}</Text>{oidName(row.oid) && <Text size="xs" c="dimmed">{oidName(row.oid)}</Text>}</Table.Td>
               <Table.Td>{row.type}</Table.Td>
               <Table.Td style={{ overflowWrap: 'anywhere', maxWidth: 420 }}>{row.value}{row.truncated && '…'}{valueMeaning(row.oid, row.value) && <Text size="xs" c="dimmed">{valueMeaning(row.oid, row.value)}</Text>}</Table.Td>
-            </Table.Tr>)}</Table.Tbody>
+              <Table.Td>{saved ? <Text size="xs">{saved.enabled ? 'Tracked' : 'Paused'}</Text> : canTrackOID(row.type) && <Button
+                size="xs" variant="subtle" disabled={!tracking.items || active >= 16 || tracking.items.length >= 64}
+                onClick={() => setSelection({ oid: row.oid, type: row.type, name: oidName(row.oid) })}>Track this OID</Button>}</Table.Td>
+            </Table.Tr>})}</Table.Tbody>
           </Table>
         </Table.ScrollContainer>}
       </>}
     </Stack>
   </Panel>
+  <TrackedOIDList items={tracking.items} endpoint={tracking.endpoint} loadError={tracking.loadError} onRetry={tracking.retry}
+    onChange={(item) => tracking.setItems((items) => items?.map((existing) => existing.id === item.id ? item : existing) ?? null)} />
+  {selection && <TrackOIDDialog selection={selection} endpoint={tracking.endpoint} onClose={() => setSelection(null)} onSaved={(item) => {
+    tracking.setItems((items) => [...(items ?? []), item])
+    setSelection(null)
+  }} />}
+  </Stack>
 }
