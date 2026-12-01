@@ -138,6 +138,8 @@ var metricUnits = map[string]string{
 	"disk_read_bytes_per_second": "By/s", "disk_write_bytes_per_second": "By/s",
 	"network_receive_bytes_per_second": "By/s", "network_send_bytes_per_second": "By/s",
 	"network_check_success": "1", "network_check_latency_milliseconds": "ms",
+	"tplink_poll_success": "1", "tplink_wan_uptime_seconds": "s", "tplink_wired_clients": "1",
+	"tplink_wifi_clients": "1", "tplink_guest_clients": "1", "tplink_mesh_connected_nodes": "1",
 	"docker_memory_usage_bytes": "By", "docker_memory_limit_bytes": "By", "docker_memory_used_percent": "%",
 	"docker_cpu_capacity_used_percent": "%", "docker_processes": "1",
 	"docker_network_receive_bytes_per_second": "By/s", "docker_network_transmit_bytes_per_second": "By/s",
@@ -198,6 +200,9 @@ func validate(s protocol.TelemetrySnapshot, agentID string, now time.Time) error
 		}
 	}
 	for _, metric := range s.Metrics {
+		if strings.HasPrefix(metric.Name, "tplink_") {
+			return errors.New("TP-Link metrics are only available for server-polled monitors")
+		}
 		unit, ok := MetricUnit(metric.Name)
 		if !ok || metric.Unit != unit || math.IsNaN(metric.Value) || math.IsInf(metric.Value, 0) || metric.Value < 0 {
 			return errors.New("invalid metric name, unit, or value")

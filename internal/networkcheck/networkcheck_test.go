@@ -92,7 +92,7 @@ func TestPerCheckTimeoutIsBounded(t *testing.T) {
 }
 
 func TestTPLinkExampleUsesSupportedChecks(t *testing.T) {
-	path := filepath.Join("..", "..", "..", "..", "docs", "examples", "tplink-easymesh-network-checks.json")
+	path := filepath.Join("..", "..", "docs", "examples", "tplink-easymesh-network-checks.json")
 	checks, err := Load(path)
 	if err != nil {
 		t.Fatal(err)

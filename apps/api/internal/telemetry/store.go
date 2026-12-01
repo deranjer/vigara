@@ -68,7 +68,7 @@ func (s postgresStore) Ingest(ctx context.Context, agentID string, snapshots []p
 		return err
 	}
 
-	if err = writeSnapshots(ctx, tx, agentID, snapshots, now); err != nil {
+	if err = writeSnapshots(ctx, tx, agentID, snapshots, now, true); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(ctx, `UPDATE devices d SET last_seen_at=$2 FROM agent_identities i WHERE i.id=$1 AND d.id=i.device_id`, agentID, now); err != nil {
@@ -80,7 +80,7 @@ func (s postgresStore) Ingest(ctx context.Context, agentID string, snapshots []p
 // RecordServerPoll writes the result using the transaction that owns the
 // monitor's device lock. Failed polls carry errors and leave last_seen_at intact.
 func RecordServerPoll(ctx context.Context, tx pgx.Tx, deviceID string, snapshot protocol.TelemetrySnapshot, reachable bool) error {
-	if err := writeSnapshots(ctx, tx, deviceID, []protocol.TelemetrySnapshot{snapshot}, snapshot.ObservedAt); err != nil {
+	if err := writeSnapshots(ctx, tx, deviceID, []protocol.TelemetrySnapshot{snapshot}, snapshot.ObservedAt, true); err != nil {
 		return err
 	}
 	if reachable {
@@ -90,7 +90,13 @@ func RecordServerPoll(ctx context.Context, tx pgx.Tx, deviceID string, snapshot 
 	return nil
 }
 
-func writeSnapshots(ctx context.Context, tx pgx.Tx, sourceID string, snapshots []protocol.TelemetrySnapshot, now time.Time) error {
+// RecordServerHistory adds samples from a secondary poller without replacing
+// the inventory's latest primary snapshot or its last successful check-in.
+func RecordServerHistory(ctx context.Context, tx pgx.Tx, deviceID string, snapshot protocol.TelemetrySnapshot) error {
+	return writeSnapshots(ctx, tx, deviceID, []protocol.TelemetrySnapshot{snapshot}, snapshot.ObservedAt, false)
+}
+
+func writeSnapshots(ctx context.Context, tx pgx.Tx, sourceID string, snapshots []protocol.TelemetrySnapshot, now time.Time, updateLatest bool) error {
 	type inputSnapshot struct {
 		ReportID   string          `json:"report_id"`
 		ObservedAt time.Time       `json:"observed_at"`
@@ -120,7 +126,7 @@ func writeSnapshots(ctx context.Context, tx pgx.Tx, sourceID string, snapshots [
 			ON CONFLICT(agent_id,report_id) DO NOTHING RETURNING report_id,observed_at,payload,received_at
 		), latest AS (
 			INSERT INTO agent_telemetry_latest(agent_id,report_id,observed_at,payload,received_at)
-			SELECT $1,report_id,observed_at,payload,received_at FROM raw
+			SELECT $1,report_id,observed_at,payload,received_at FROM raw WHERE $4::boolean
 			ORDER BY observed_at DESC,received_at DESC LIMIT 1
 			ON CONFLICT(agent_id) DO UPDATE SET report_id=EXCLUDED.report_id,observed_at=EXCLUDED.observed_at,payload=EXCLUDED.payload,received_at=EXCLUDED.received_at
 			WHERE EXCLUDED.observed_at >= agent_telemetry_latest.observed_at
@@ -131,7 +137,7 @@ func writeSnapshots(ctx context.Context, tx pgx.Tx, sourceID string, snapshots [
 		FROM incoming JOIN raw USING(report_id) CROSS JOIN LATERAL jsonb_array_elements(COALESCE(incoming.payload->'metrics','[]'::jsonb)) AS elements(metric)
 		GROUP BY metric->>'name', COALESCE(NULLIF(metric->'labels','null'::jsonb),'{}'::jsonb)
 		ON CONFLICT(agent_id,metric_name,labels) DO UPDATE
-		SET last_observed_at=GREATEST(telemetry_metric_series.last_observed_at, EXCLUDED.last_observed_at)`, sourceID, inputJSON, now.Add(-48*time.Hour))
+		SET last_observed_at=GREATEST(telemetry_metric_series.last_observed_at, EXCLUDED.last_observed_at)`, sourceID, inputJSON, now.Add(-48*time.Hour), updateLatest)
 	if err != nil {
 		return err
 	}
