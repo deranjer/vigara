@@ -15,7 +15,7 @@ type SynologyInventory = {
 }
 export type Snapshot = { synology?: SynologyInventory; observedAt?: string; host?: { os?: string; osVersion?: string; architecture?: string; agentVersion?: string; cpuModel?: string; logicalCpus?: number; totalMemoryBytes?: number; uptimeSeconds?: number; hardwareInventory?: HardwareInventory }; metrics?: Metric[]; dockerContainers?: DockerContainer[]; errors?: { capability: string; message: string }[] }
 export type DeviceStatus = 'healthy' | 'stale' | 'failed' | 'unsupported'
-export type Device = { source?: 'synology-snmp'; snmpVersion?: '2c' | '3'; target?: string; telemetryDelivery?: TelemetryDelivery | null; id: string; name: string; platformId?: string | null; status: DeviceStatus; agentId?: string | null; platform: string; architecture: string; agentVersion: string; capabilities: string[]; lastSeenAt?: string | null; latest?: Snapshot; telemetryObservedAt?: string | null; collectionErrors?: Snapshot['errors'] }
+export type Device = { source?: 'synology-snmp' | 'network-tcp'; snmpVersion?: '2c' | '3'; target?: string; port?: number; telemetryDelivery?: TelemetryDelivery | null; id: string; name: string; platformId?: string | null; status: DeviceStatus; agentId?: string | null; platform: string; architecture: string; agentVersion: string; capabilities: string[]; lastSeenAt?: string | null; latest?: Snapshot; telemetryObservedAt?: string | null; collectionErrors?: Snapshot['errors'] }
 export type DevicePage = { devices: Device[]; total: number; offset: number; limit: number }
 
 export const statusLabel: Record<DeviceStatus, string> = { healthy: 'Healthy', stale: 'Stale', failed: 'Failed', unsupported: 'Unsupported' }

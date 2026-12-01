@@ -145,7 +145,7 @@ export function DeleteDevice({ device, onDeleted }: { device: Device; onDeleted:
     <Button color="red" variant="light" onClick={() => setOpened(true)}>Delete device</Button>
     <Modal opened={opened} onClose={close} title={`Delete ${device.name}?`} closeOnClickOutside={!busy} closeOnEscape={!busy} withCloseButton={!busy}>
       <form onSubmit={(event) => void remove(event)}><Stack>
-        {device.source === 'synology-snmp' ? <Alert color="red" title="This cannot be undone">Vigara will stop polling this NAS and permanently delete its saved configuration and metric history.</Alert> : <>
+        {device.source ? <Alert color="red" title="This cannot be undone">Vigara will stop polling this device and permanently delete its saved configuration and metric history.</Alert> : <>
           <Alert color="red" title="This cannot be undone">The device information, monitoring history, backup policies and job history, and stack deployment records will be permanently deleted. You cannot get this information back.</Alert>
           <Text size="sm">Its agent credentials will stop working. This does not uninstall the agent, stop containers, delete Git repositories, or remove backup files from their storage. Adding the device again starts a new record.</Text>
         </>}

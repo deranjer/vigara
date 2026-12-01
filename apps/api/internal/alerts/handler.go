@@ -915,11 +915,12 @@ func evalThreshold(ctx context.Context, tx pgx.Tx, r Rule, now time.Time) error 
 	rows, e := tx.Query(ctx, `
 		SELECT i.device_id::text,dv.display_name,t.observed_at,(m->>'value')::double precision,series.labels
 		FROM agent_telemetry t
-		JOIN agent_identities i ON i.id=t.agent_id
+		JOIN active_device_telemetry_sources i ON i.id=t.agent_id
+		JOIN telemetry_sources s ON s.id=i.id AND s.monitor_id IS NULL
 		JOIN devices dv ON dv.id=i.device_id
 		CROSS JOIN LATERAL jsonb_array_elements(COALESCE(t.payload->'metrics','[]'::jsonb)) m
 		CROSS JOIN LATERAL (SELECT COALESCE(NULLIF(m->'labels','null'::jsonb),'{}'::jsonb) AS labels) series
-		WHERE i.revoked_at IS NULL AND ($1='' OR i.device_id::text=$1)
+		WHERE ($1='' OR i.device_id::text=$1)
 			AND t.observed_at>now()-make_interval(secs=>$3) AND m->>'name'=$2
 			AND CASE WHEN $5::boolean THEN series.labels = $4::jsonb ELSE series.labels @> $4::jsonb END
 		ORDER BY t.observed_at DESC,t.agent_id,t.report_id DESC LIMIT 100001`, r.Config.DeviceID, r.Config.Metric, lookback, labelFilter, r.Config.ExactLabels)
