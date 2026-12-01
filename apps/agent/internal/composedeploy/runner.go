@@ -224,7 +224,24 @@ func Register(c *channel.Client, r *Runner) {
 		if json.Unmarshal(p, &q) != nil {
 			return nil, stack.ErrInvalid
 		}
-		return struct{}{}, validationFailure(r.Remove(context.WithoutCancel(ctx), q))
+		result, err := r.remove(context.WithoutCancel(ctx), protocol.ComposeCleanupRequest{ComposeRemoveRequest: q})
+		return result, validationFailure(err)
+	}
+	c.Calls[protocol.MethodComposeRemovePreview] = func(ctx context.Context, p json.RawMessage) (any, error) {
+		var q protocol.ComposeCleanupRequest
+		if json.Unmarshal(p, &q) != nil {
+			return nil, stack.ErrInvalid
+		}
+		preview, err := r.removePreview(ctx, q)
+		return preview, validationFailure(err)
+	}
+	c.Calls[protocol.MethodComposeRemoveVolumes] = func(ctx context.Context, p json.RawMessage) (any, error) {
+		var q protocol.ComposeCleanupRequest
+		if json.Unmarshal(p, &q) != nil || q.Token == "" {
+			return nil, stack.ErrInvalid
+		}
+		result, err := r.remove(context.WithoutCancel(ctx), q)
+		return result, validationFailure(err)
 	}
 	c.Calls[protocol.MethodComposeStatus] = func(ctx context.Context, p json.RawMessage) (any, error) {
 		var q struct {
@@ -892,31 +909,6 @@ func (r *Runner) Deploy(ctx context.Context, q Request) (stack.Result, error) {
 		return stack.Result{}, errJournal
 	}
 	return result, nil
-}
-
-// Remove stops and removes the project's containers, networks and orphans.
-// Named volumes, bind-mounted data and the project directory are left in place.
-func (r *Runner) Remove(ctx context.Context, q protocol.ComposeRemoveRequest) error {
-	if !stack.ValidID(q.StackID) || !stack.ValidProject(q.ProjectName) {
-		return stack.ErrInvalid
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	t, ok := r.lookup(q.StackID)
-	if !ok || t.ProjectName != q.ProjectName {
-		return errTarget
-	}
-	// Compose finds the project by its name and labels, so run from an empty
-	// directory instead of interpolating the stack's files and encrypted inputs.
-	empty, e := os.MkdirTemp("", "vigara-compose-down-")
-	if e != nil {
-		return errTarget
-	}
-	defer os.RemoveAll(empty)
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-	defer cancel()
-	_, e = r.command(ctx, empty, "compose", "-p", q.ProjectName, "down", "--remove-orphans", "--timeout", "30")
-	return e
 }
 
 func deploymentUpArgs(recreate bool) []string {

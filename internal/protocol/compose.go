@@ -1,5 +1,7 @@
 package protocol
 
+import "github.com/deranjer/vigara/internal/stack"
+
 const (
 	MethodComposeImageTags     = "compose.images.tags"
 	MethodComposeImageSources  = "compose.images.sources"
@@ -16,10 +18,14 @@ const (
 	MethodComposeImportPrepare = "compose.importPrepare"
 	MethodComposeImportConfirm = "compose.importConfirm"
 	MethodComposeRemove        = "compose.remove"
+	MethodComposeRemovePreview = "compose.removePreview"
+	MethodComposeRemoveVolumes = "compose.removeVolumes"
 )
 
 func init() {
 	channelMethodTiers[MethodComposeRemove] = DockerModeDeploy
+	channelMethodTiers[MethodComposeRemovePreview] = DockerModeDeploy
+	channelMethodTiers[MethodComposeRemoveVolumes] = DockerModeDeploy
 	channelMethodTiers[MethodComposeImageTags] = DockerModeDeploy
 	channelMethodTiers[MethodComposeImageSources] = DockerModeDeploy
 	channelMethodTiers[MethodComposeRecreate] = DockerModeDeploy
@@ -73,11 +79,29 @@ type ComposeImportPrepared struct {
 	AgentRecipient string            `json:"agentRecipient"`
 }
 
-// ComposeRemoveRequest asks the agent to stop and remove a project's containers
-// and networks. Volumes and host files are never deleted.
+// ComposeRemoveRequest identifies the approved device project to tear down.
 type ComposeRemoveRequest struct {
 	StackID     string `json:"stackId"`
 	ProjectName string `json:"projectName"`
+}
+
+type ComposeCleanupRequest struct {
+	ComposeRemoveRequest
+	Deployed *stack.Snapshot `json:"deployed,omitempty"`
+	Token    string          `json:"token,omitempty"`
+}
+
+type ComposeCleanupPreview struct {
+	Volumes   []string `json:"volumes,omitempty"`
+	Kept      []string `json:"keptVolumes,omitempty"`
+	BindPaths []string `json:"bindPaths,omitempty"`
+	Token     string   `json:"token,omitempty"`
+}
+
+type ComposeCleanupResult struct {
+	RemovedVolumes []string `json:"removedVolumes,omitempty"`
+	KeptVolumes    []string `json:"keptVolumes,omitempty"`
+	RecoveryKept   bool     `json:"recoveryKept,omitempty"`
 }
 
 type ComposeCreateTarget struct {

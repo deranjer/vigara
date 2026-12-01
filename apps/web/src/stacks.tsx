@@ -27,6 +27,8 @@ type Files = Record<string, string>
 type Snapshot = { id: string; commit: string; files: Files }
 type Draft = { digest?: string; base: string; files: Files | null; version: number }
 type Detail = { projectName: string; snapshot: Snapshot; draft: Draft; branch: string; assigned: boolean; agentId: string; digest: string }
+type DeletePreview = { volumes?: string[]; keptVolumes?: string[]; bindPaths?: string[]; token?: string }
+type DeleteCleanup = { removedVolumes?: string[]; keptVolumes?: string[]; recoveryKept?: boolean }
 type Plan = PlanView & { token: string }
 const fileVersionLabels = { deployed: 'Deployed', saved: 'Saved Git', draft: 'Draft' }
 const emptyFiles: Files = {}
@@ -126,6 +128,10 @@ function StackEditor({ id, projectName, onBack, role, onNavigate, pullOnOpen, dr
   const [deleting, setDeleting] = useState(false)
   const [deleteConfirm, setDeleteConfirm] = useState('')
   const [skipDevice, setSkipDevice] = useState(false)
+  const [deleteVolumes, setDeleteVolumes] = useState(false)
+  const [deletePreview, setDeletePreview] = useState<DeletePreview>()
+  const [deletePreviewError, setDeletePreviewError] = useState('')
+  const [deleteCleanup, setDeleteCleanup] = useState<DeleteCleanup>()
   const [stopping, setStopping] = useState(false)
   const [outcomes, setOutcomes] = useState<{ name: string; ok: boolean; message: string }[]>([])
   const [remote, setRemote] = useState<Snapshot | null>(null)
@@ -138,6 +144,28 @@ function StackEditor({ id, projectName, onBack, role, onNavigate, pullOnOpen, dr
   const runtime = useStackRuntime(id, jobs[0] ? `${jobs[0].id}:${jobs[0].status}` : '')
   const deployed = jobs.find((job) => job.status === 'succeeded')
   const deployment = useDeployedSnapshot(id, detail ? `${detail.agentId}:${detail.projectName}` : undefined, deployed?.id)
+
+  const deleteDevice = detail?.agentId
+  useEffect(() => {
+    if (!deleting || !deleteDevice) return
+    let current = true
+    void request<DeletePreview>(`${base(id)}/delete-preview`).then(
+      (preview) => { if (current) setDeletePreview(preview) },
+      (cause: unknown) => { if (current) setDeletePreviewError(cause instanceof Error ? cause.message : 'Could not preview device cleanup.') },
+    )
+    return () => { current = false }
+  }, [deleting, deleteDevice, id])
+
+  function openDelete() {
+    setError('')
+    setDeleteConfirm('')
+    setSkipDevice(false)
+    setDeleteVolumes(false)
+    setDeletePreview(undefined)
+    setDeletePreviewError('')
+    setDeleteCleanup(undefined)
+    setDeleting(true)
+  }
 
   async function load(initial: boolean) {
     const value = await request<Detail>(base(id))
@@ -289,7 +317,7 @@ function StackEditor({ id, projectName, onBack, role, onNavigate, pullOnOpen, dr
             <Menu.Item disabled={busy || !detail.snapshot.commit || !canDeploy || dirty || phone} onClick={() => void action(async () => { const source = await request<Plan>(`${base(id)}/plan`, 'POST', { commit: detail.snapshot.commit, sourcesOnly: true }); setTagImages(source.tracking ?? source.images) })}>Choose image tags…</Menu.Item>
             <Menu.Item disabled={busy} onClick={() => void action(async () => { await load(false); openActivity() })}>Fetch saved version</Menu.Item>
             <Menu.Divider />
-            <Menu.Item color="red" disabled={busy || !!activeJob} onClick={() => { setDeleteConfirm(''); setSkipDevice(false); setDeleting(true) }}>Delete stack…</Menu.Item>
+            <Menu.Item color="red" disabled={busy || !!activeJob} onClick={openDelete}>Delete stack…</Menu.Item>
           </Menu.Dropdown>
         </Menu>
       </Group>
@@ -373,7 +401,7 @@ function StackEditor({ id, projectName, onBack, role, onNavigate, pullOnOpen, dr
           <div><dt>Branch</dt><dd className="vg-mono">{detail.branch}</dd></div>
         </dl></Panel>
         <Panel title="Image updates"><StackUpdatePolicy id={id} /></Panel>
-        <Panel title="Delete"><Group justify="space-between" align="center"><Text size="sm" c="dimmed">Stops and removes the stack’s containers and deletes it from Git. Volumes and data on the device are kept.</Text><Button size="xs" color="red" variant="outline" disabled={busy || !!activeJob} onClick={() => { setDeleteConfirm(''); setSkipDevice(false); setDeleting(true) }}>Delete stack…</Button></Group></Panel>
+        <Panel title="Delete"><Group justify="space-between" align="center"><Text size="sm" c="dimmed">Removes the stack’s containers and deletes it from Git. You can review eligible Docker volumes before deleting.</Text><Button size="xs" color="red" variant="outline" disabled={busy || !!activeJob} onClick={openDelete}>Delete stack…</Button></Group></Panel>
       </Stack></Tabs.Panel>
     </Tabs>
 
@@ -390,18 +418,54 @@ function StackEditor({ id, projectName, onBack, role, onNavigate, pullOnOpen, dr
       {live && isReverseProxy(live.stack) && <Alert color="yellow" p="xs">This looks like a reverse proxy. Sites behind it go offline while it is stopped.</Alert>}
       <Group justify="flex-end" gap="xs"><Button variant="default" onClick={() => setStopping(false)}>Cancel</Button><Button color="red" onClick={() => { setStopping(false); void action(() => runAction('stop')) }}>Stop stack</Button></Group>
     </Stack></Modal>
-    <Modal opened={deleting} onClose={() => { if (!busy) setDeleting(false) }} title="Delete stack entirely?" centered><Stack>
-      <Text>This stops and removes the containers and networks of project <Code>{detail.projectName || projectName}</Code>, deletes <Code>{id}</Code> from {detail.branch} in Git, and removes its drafts and deployment history from Vigara.</Text>
-      <Text size="sm" c="dimmed">Named volumes, bind-mounted data and the project folder on the device are kept. Earlier Git revisions remain in repository history.</Text>
-      <Checkbox label="The device is unavailable: forget the stack without stopping its containers" checked={skipDevice} onChange={(event) => setSkipDevice(event.currentTarget.checked)} />
+    <Modal opened={deleting} onClose={() => { if (!busy) { setDeleting(false); if (deleteCleanup) onBack() } }} title={deleteCleanup ? 'Stack deleted' : 'Delete stack?'} centered><Stack>
+      {deleteCleanup ? <>
+        {!!deleteCleanup.removedVolumes?.length && <Text size="sm">Removed Docker volumes: {deleteCleanup.removedVolumes.join(', ')}</Text>}
+        {!!deleteCleanup.keptVolumes?.length && <Alert color="yellow">These Docker volumes were kept: {deleteCleanup.keptVolumes.join(', ')}</Alert>}
+        {deleteCleanup.recoveryKept && <Alert color="yellow">Vigara could not fully remove the recovery files. Check the stack’s project directory on the device.</Alert>}
+        <Button onClick={() => { setDeleting(false); onBack() }}>Done</Button>
+      </> : <>
+      <Text>Deletes <Code>{id}</Code> from {detail.branch} in Git and removes its drafts and deployment history from Vigara. Earlier Git revisions remain in repository history.</Text>
+      {!!deleteDevice && <>
+        <Checkbox label="Forget the stack and leave all device resources in place" checked={skipDevice} disabled={busy} onChange={(event) => { setSkipDevice(event.currentTarget.checked); setDeleteVolumes(false) }} />
+        {skipDevice ? <Alert color="yellow">The project’s containers can continue running on {deviceName}.</Alert> : <>
+          <Text size="sm">This stops and removes the project’s containers and eligible networks. The project folder, images, and bind-mounted data are kept. The agent removes verified Vigara recovery files.</Text>
+          {deletePreviewError && <Alert color="yellow">{deletePreviewError} You can still delete the stack and keep all Docker volumes.</Alert>}
+          {!deletePreview && !deletePreviewError && <Text size="sm" c="dimmed">Checking device storage…</Text>}
+          {!!deletePreview?.bindPaths?.length && <CleanupPaths title="Bind paths kept" paths={deletePreview.bindPaths} />}
+          {!!deletePreview?.keptVolumes?.length && <CleanupPaths title="Docker volumes kept" paths={deletePreview.keptVolumes} />}
+          {!!deletePreview?.token && !!deletePreview.volumes?.length && <>
+            <Checkbox label="Permanently delete the listed stack-owned Docker volumes and their data" checked={deleteVolumes} disabled={busy} onChange={(event) => setDeleteVolumes(event.currentTarget.checked)} />
+            <CleanupPaths title={deleteVolumes ? 'Docker volumes selected for deletion' : 'Docker volumes eligible for deletion'} paths={deletePreview.volumes} />
+          </>}
+        </>}
+      </>}
       <TextInput label={<>Type <Code>{id}</Code> to confirm</>} value={deleteConfirm} onChange={(event) => setDeleteConfirm(event.currentTarget.value)} />
       {error && <Alert color="red">{error}</Alert>}
-      <Button color="red" loading={actionBusy} disabled={deleteConfirm !== id} onClick={() => void action(async () => { await request(base(id), 'DELETE', { confirm: deleteConfirm, skipDevice }); setDeleting(false); onBack() })}>Delete stack</Button>
+      <Button color="red" loading={actionBusy} disabled={deleteConfirm !== id || (deleteVolumes && !deletePreview?.token)} onClick={() => void action(async () => {
+        const { cleanup } = await request<{ cleanup?: DeleteCleanup }>(base(id), 'DELETE', { confirm: deleteConfirm, skipDevice, volumeToken: deleteVolumes && !skipDevice ? deletePreview?.token : undefined })
+        if (cleanup?.removedVolumes?.length || cleanup?.keptVolumes?.length || cleanup?.recoveryKept) {
+          setDeleteCleanup(cleanup)
+        } else {
+          setDeleting(false)
+          onBack()
+        }
+      })}>{skipDevice ? 'Forget stack' : 'Delete stack'}</Button>
+      </>}
     </Stack></Modal>
     <Modal opened={tagImages !== null} onClose={() => { if (!busy) setTagImages(null) }} closeOnEscape={!busy} closeOnClickOutside={!busy} title="Choose an image tag" size="lg" centered>
       {error && <Alert color="red" mb="sm">{error}</Alert>}
       {tagImages && <StackImageTags id={id} images={tagImages} busy={busy} onSelect={(service, image) => void action(() => selectTag(service, image))} />}
     </Modal>
     <Modal opened={discarding} onClose={() => { if (!busy) setDiscarding(false) }} title="Discard draft?" centered><Stack><Text>Discard your edits and stored draft for this stack? Committed revisions and running services are kept.</Text><Button color="red" loading={busy} onClick={() => void action(async () => { if (draft.files) await request(base(id) + '/draft', 'DELETE', { version: draft.version }); const next = Object.keys(detail.snapshot.files).length ? detail.snapshot.files : starter(id, detail.projectName || projectName); setFiles(next); setDraft({ base: detail.snapshot.commit, files: null, version: 0 }); setFile(next['compose.yaml'] !== undefined ? 'compose.yaml' : Object.keys(next)[0] ?? null); setPlan(null); setDiscarding(false); setNotice('Draft discarded.'); })}>Discard draft</Button></Stack></Modal>
+  </div>
+}
+
+function CleanupPaths({ title, paths }: { title: string; paths: string[] }) {
+  return <div>
+    <Text size="sm" fw={500}>{title}</Text>
+    <ul style={{ maxHeight: '8rem', overflow: 'auto', paddingInlineStart: '1.5rem', marginBlock: '0.25rem' }}>
+      {paths.map((path) => <li key={path}><Code style={{ overflowWrap: 'anywhere' }}>{path}</Code></li>)}
+    </ul>
   </div>
 }

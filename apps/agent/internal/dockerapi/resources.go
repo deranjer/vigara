@@ -29,6 +29,8 @@ var (
 type containerUse struct {
 	user     protocol.DockerUser
 	imageID  string
+	project  string
+	binds    []string
 	volumes  []string
 	networks []string
 }
@@ -41,9 +43,11 @@ func (c *Client) uses(ctx context.Context) ([]containerUse, error) {
 		ID      string   `json:"Id"`
 		Names   []string `json:"Names"`
 		ImageID string   `json:"ImageID"`
+		Labels  map[string]string
 		Mounts  []struct {
-			Type string `json:"Type"`
-			Name string `json:"Name"`
+			Type   string `json:"Type"`
+			Name   string `json:"Name"`
+			Source string `json:"Source"`
 		} `json:"Mounts"`
 		NetworkSettings struct {
 			Networks map[string]json.RawMessage `json:"Networks"`
@@ -58,10 +62,13 @@ func (c *Client) uses(ctx context.Context) ([]containerUse, error) {
 		if len(item.Names) > 0 {
 			name = strings.TrimPrefix(item.Names[0], "/")
 		}
-		use := containerUse{user: protocol.DockerUser{ID: item.ID, Name: name}, imageID: item.ImageID}
+		use := containerUse{user: protocol.DockerUser{ID: item.ID, Name: name}, imageID: item.ImageID, project: item.Labels["com.docker.compose.project"]}
 		for _, mount := range item.Mounts {
 			if mount.Type == "volume" && mount.Name != "" {
 				use.volumes = append(use.volumes, mount.Name)
+			}
+			if mount.Type == "bind" && mount.Source != "" {
+				use.binds = append(use.binds, mount.Source)
 			}
 		}
 		for network := range item.NetworkSettings.Networks {
