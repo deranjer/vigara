@@ -53,12 +53,31 @@ var errBindMount = errors.New("a required bind mount is missing on this device")
 var errUnsupportedStack = errors.New("this runner supports image-based stacks with interpolation inputs; builds, hooks and service file inputs need migration first")
 var immutableImage = regexp.MustCompile(`^[^\s@]+@sha256:[a-f0-9]{64}$`)
 
-// Only known, fixed messages may cross the channel. Command output and wrapped
-// errors may include rendered environment values or host credentials.
+type targetLookupError struct {
+	stackID     string
+	managedRoot string
+}
+
+func (e *targetLookupError) Error() string {
+	const help = "Check the device's local target configuration. For an imported stack, set the agent's managed Compose directory to the original directory containing the import records."
+	if filepath.IsAbs(e.managedRoot) {
+		return fmt.Sprintf("could not load an approved target for stack %q with managed Compose directory %q. %s", e.stackID, e.managedRoot, help)
+	}
+	return fmt.Sprintf("could not load an approved target for stack %q. %s", e.stackID, help)
+}
+
+func (e *targetLookupError) Unwrap() error { return errTarget }
+
+// Only known messages and explicitly selected configuration details may cross
+// the channel. Command output and wrapped errors may include secrets.
 func validationFailure(err error) error {
 	var bindError *bindMountError
 	if errors.As(err, &bindError) {
 		return &protocol.ChannelError{Code: protocol.ErrCodeBadRequest, Message: bindError.Error()}
+	}
+	var targetError *targetLookupError
+	if errors.As(err, &targetError) {
+		return &protocol.ChannelError{Code: protocol.ErrCodeBadRequest, Message: targetError.Error()}
 	}
 	for _, known := range []error{errStackOwner, errRecovery, errTarget, errCompose, errJournal, errExternalNetwork, errExternalVolume, errBindMount, errUnsupportedStack, stack.ErrInvalid} {
 		if errors.Is(err, known) {
@@ -270,7 +289,10 @@ func (r *Runner) target(s stack.Snapshot) (Target, stack.Manifest, error) {
 		return Target{}, m, e
 	}
 	t, ok := r.lookup(s.ID)
-	if !ok || t.ProjectName != m.ProjectName || !filepath.IsAbs(t.Directory) || runtime.GOOS == "windows" {
+	if !ok {
+		return t, m, &targetLookupError{stackID: s.ID, managedRoot: r.ManagedRoot}
+	}
+	if t.ProjectName != m.ProjectName || !filepath.IsAbs(t.Directory) || runtime.GOOS == "windows" {
 		return t, m, errTarget
 	}
 	actual, e := filepath.EvalSymlinks(t.Directory)

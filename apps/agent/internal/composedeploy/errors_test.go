@@ -30,3 +30,24 @@ func TestValidationFailureExposesOnlyKnownMessages(t *testing.T) {
 		t.Fatal("unknown errors must remain subject to channel sanitization")
 	}
 }
+
+func TestPlanReportsManagedComposeDirectoryWhenTargetLookupFails(t *testing.T) {
+	runner := &Runner{ManagedRoot: t.TempDir()}
+	_, err := runner.Plan(context.Background(), testSnapshot())
+	if !errors.Is(err, errTarget) {
+		t.Fatalf("expected a stack target error, got %v", err)
+	}
+	var channelErr *protocol.ChannelError
+	err = validationFailure(fmt.Errorf("secret host details: %w", err))
+	if !errors.As(err, &channelErr) || channelErr.Code != protocol.ErrCodeBadRequest {
+		t.Fatalf("expected a bad request diagnostic, got %v", err)
+	}
+	for _, detail := range []string{`stack "demo"`, fmt.Sprintf("%q", runner.ManagedRoot), "original directory containing the import records"} {
+		if !strings.Contains(channelErr.Message, detail) {
+			t.Errorf("diagnostic omits %q: %s", detail, channelErr.Message)
+		}
+	}
+	if strings.Contains(channelErr.Message, "secret host details") {
+		t.Fatalf("diagnostic includes wrapped error text: %s", channelErr.Message)
+	}
+}
