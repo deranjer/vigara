@@ -78,6 +78,7 @@ function DraftChanges({ id, saved, files, deployment }: { id: string; saved: Sna
     <Alert color="gray">Vigara has no successful deployment recorded for this stack on its assigned device.</Alert>
     {fallback}
   </Stack>
+  if (equal(deployed.files, files)) return fallback
   return <StackDiff stackId={id} saved={deployed.files} draft={files} revision={deployed.commit.slice(0, 8)} baseline="Last successful deployment" />
 }
 
@@ -213,7 +214,7 @@ function StackEditor({ id, projectName, onBack, role, onNavigate, pullOnOpen, dr
     if (!pullOnOpen || !detail || pullStarted.current) return
     pullStarted.current = true
     onNavigate(routeOf('stacks', id))
-    if (detail.snapshot.commit && detail.assigned && !detail.draft.files) openPull()
+    if (detail.snapshot.commit && detail.assigned && !dirty) openPull()
     // Runs once, when the stack has loaded; the ref keeps later reloads from reopening it.
   }, [pullOnOpen, detail])
 
@@ -221,6 +222,12 @@ function StackEditor({ id, projectName, onBack, role, onNavigate, pullOnOpen, dr
   async function persistDraft(nextFiles = filesRef.current) {
     const next = await request<Draft>(`${base(id)}/draft`, 'PUT', { base: draft.base || detail?.snapshot.commit || '', files: nextFiles, version: draft.version })
     setDraft(next); return next
+  }
+  async function environmentSource() {
+    if (detail?.snapshot.commit && !dirty) return { commit: detail.snapshot.commit }
+    const next = await persistDraft()
+    if (!next.digest) throw new Error('Reload before working with environment values.')
+    return { version: next.version, digest: next.digest }
   }
   /** Commits the draft to Git. Returns the new commit, or null when Git has not confirmed the push. */
   async function save(): Promise<string | null> {
@@ -241,6 +248,12 @@ function StackEditor({ id, projectName, onBack, role, onNavigate, pullOnOpen, dr
   }
   function openPull() { setReview('plan'); void action(() => preparePlan(true)) }
   async function selectTag(service: string, image: string) {
+    if (tagImages?.[service] === image) {
+      setTagImages(null)
+      setReview('plan')
+      await preparePlan(true)
+      return
+    }
     const updated = setServiceImage(filesRef.current, service, image)
     setFiles(updated); filesRef.current = updated; setPlan(null)
     const next = await persistDraft(updated)
@@ -267,7 +280,7 @@ function StackEditor({ id, projectName, onBack, role, onNavigate, pullOnOpen, dr
   const activeJob = jobs.find((job) => ['queued', 'running', 'unknown'].includes(job.status))
   const deployJob = deployCommit ? jobs.find((job) => job.commit === deployCommit) ?? null : null
   const changes = changedPaths(detail.snapshot.files, files)
-  const hasDraft = dirty || draft.files !== null || !detail.snapshot.commit
+  const hasDraft = dirty || !detail.snapshot.commit
   const activeTab = tab === 'changes' && !hasDraft ? 'files' : tab
   const deploymentUnavailable = deployment.snapshot === null || !!deployment.error
   const activeVersion = fileVersion ?? (deploymentUnavailable ? (detail.snapshot.commit ? 'saved' : 'draft') : 'deployed')
@@ -337,7 +350,7 @@ function StackEditor({ id, projectName, onBack, role, onNavigate, pullOnOpen, dr
       <Button size="xs" variant="subtle" color="gray" disabled={busy} onClick={() => setDiscarding(true)}>Discard</Button>
       {unpersisted && !phone && <Button size="xs" variant="default" disabled={busy} onClick={() => void action(async () => { await persistDraft(); setNotice('Draft stored in Vigara. Git and running services are unchanged.') })}>Store draft</Button>}
       <Button size="xs" leftSection={<IconRocket size={14} />} disabled={busy || !detail.assigned} onClick={openReview}>Review &amp; deploy</Button>
-    </>}><b>Draft</b> · {changes.size ? `${draftSummary(changes)} vs. saved Git` : 'Matches saved Git version'} · {unpersisted ? 'not stored yet' : 'stored in Vigara'}</DraftBar>
+    </>}><b>Draft</b> · {draftSummary(changes)} vs. saved Git · {unpersisted ? 'not stored yet' : 'stored in Vigara'}</DraftBar>
       : activeJob ? <DraftBar tone={activeJob.status === 'unknown' ? 'warn' : 'info'} actions={activeJob.status === 'unknown'
         ? <Button size="xs" variant="default" onClick={openActivity}>Check in Activity</Button>
         : <Button size="xs" variant="default" onClick={() => { setDeployCommit(activeJob.commit); setReview('deploy') }}>Show progress</Button>}>
@@ -384,7 +397,7 @@ function StackEditor({ id, projectName, onBack, role, onNavigate, pullOnOpen, dr
             onNavigate={(route) => { if (unpersisted) { void action(async () => { await persistDraft(); onNavigate(route) }) } else onNavigate(route) }} />
         </div>
       </Tabs.Panel>
-      <Tabs.Panel value="environment" pt="md">{phone ? <Text size="sm" c="dimmed">Environment values can be changed on a larger screen.</Text> : <SecretEditor key={`${detail.snapshot.commit}:${secretEpoch}`} id={id} files={files} busy={busy} persistDraft={persistDraft} onBusy={setSecretBusy} onEncrypted={(value) => { setFiles((current) => ({ ...current, [value.path]: value.ciphertext, 'vigara-stack.yaml': value.manifest })); setNotice('Environment encrypted and added to your draft. Commit it with Review & deploy when ready.') }} />}</Tabs.Panel>
+      <Tabs.Panel value="environment" pt="md">{phone ? <Text size="sm" c="dimmed">Environment values can be changed on a larger screen.</Text> : <SecretEditor key={`${detail.snapshot.commit}:${secretEpoch}`} id={id} files={files} busy={busy} getSource={environmentSource} onBusy={setSecretBusy} onEncrypted={(value) => { setFiles((current) => ({ ...current, [value.path]: value.ciphertext, 'vigara-stack.yaml': value.manifest })); setNotice('Environment encrypted and added to your draft. Commit it with Review & deploy when ready.') }} />}</Tabs.Panel>
       <Tabs.Panel value="activity" pt="md">
         <ActivityTimeline history={history} jobs={jobs} loading={historyLoading} busy={busy || phone}
           failure={lastFailed ? { jobId: lastFailed.id, node: <DeployFailureHelp job={lastFailed} hostPaths={hostPaths} projectName={detail.projectName || projectName} onContainers={goContainers} /> } : undefined}
