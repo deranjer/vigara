@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Alert, Button, Group, Loader, Menu, SegmentedControl, Table, Text, Title } from '@mantine/core'
 import { LineChart } from '@mantine/charts'
 import { AddDevice } from './add-device'
+import { NetworkMonitorDialog } from './network-monitor'
 import { SynologyMonitorDialog } from './synology-monitor'
 import { DevicePage } from './device-page'
 import { getJson, loadAllDevices, type Device } from './device-types'
@@ -43,7 +44,7 @@ export function Devices({ route: current, role = '', onNavigate }: { route: Rout
   const [error, setError] = useState('')
   const [refresh, setRefresh] = useState(0)
   const [addOpen, setAddOpen] = useState(false)
-  const [addSynology, setAddSynology] = useState(false)
+  const [addMonitor, setAddMonitor] = useState<Device['source']>()
   const [reinstall, setReinstall] = useState<Device | null>(null)
   const selectedId = current.id
   const selected = devices?.find((d) => d.id === selectedId) ?? null
@@ -59,14 +60,17 @@ export function Devices({ route: current, role = '', onNavigate }: { route: Rout
     return () => window.clearInterval(timer)
   }, [selectedId])
 
+  function monitorSaved(id: string) {
+    setAddMonitor(undefined)
+    setDevices(null)
+    setRefresh((value) => value + 1)
+    onNavigate(route('devices', id))
+  }
+
   const modals = <>
     <AddDevice opened={addOpen} onClose={() => setAddOpen(false)} />
-    {addSynology && <SynologyMonitorDialog onClose={() => setAddSynology(false)} onSaved={(id) => {
-      setAddSynology(false)
-      setDevices(null)
-      setRefresh((value) => value + 1)
-      onNavigate(route('devices', id))
-    }} />}
+    {addMonitor === 'synology-snmp' && <SynologyMonitorDialog onClose={() => setAddMonitor(undefined)} onSaved={monitorSaved} />}
+    {addMonitor === 'network-tcp' && <NetworkMonitorDialog onClose={() => setAddMonitor(undefined)} onSaved={monitorSaved} />}
     {reinstall && <AddDevice key={reinstall.id} device={reinstall} opened onClose={() => { setReinstall(null); setRefresh((v) => v + 1) }} />}
   </>
 
@@ -82,12 +86,12 @@ export function Devices({ route: current, role = '', onNavigate }: { route: Rout
     </>
   }
   return <>
-    <DeviceList devices={devices} error={error} onNavigate={onNavigate} onAdd={() => setAddOpen(true)} onAddSynology={role === 'admin' ? () => setAddSynology(true) : undefined} onRefresh={() => setRefresh((v) => v + 1)} />
+    <DeviceList devices={devices} error={error} onNavigate={onNavigate} onAdd={() => setAddOpen(true)} onAddMonitor={role === 'admin' ? setAddMonitor : undefined} onRefresh={() => setRefresh((v) => v + 1)} />
     {modals}
   </>
 }
 
-function DeviceList({ devices, error, onNavigate, onAdd, onAddSynology, onRefresh }: { devices: Device[] | null; error: string; onNavigate: (route: Route) => void; onAdd: () => void; onAddSynology?: () => void; onRefresh: () => void }) {
+function DeviceList({ devices, error, onNavigate, onAdd, onAddMonitor, onRefresh }: { devices: Device[] | null; error: string; onNavigate: (route: Route) => void; onAdd: () => void; onAddMonitor?: (source: NonNullable<Device['source']>) => void; onRefresh: () => void }) {
   const [view, setView] = useState<View>(storedView)
   const [metric, setMetric] = useState<CompareMetric>('cpu')
   const [range, setRange] = useState<CompareRange>('24h')
@@ -100,11 +104,12 @@ function DeviceList({ devices, error, onNavigate, onAdd, onAddSynology, onRefres
   }
   const meta = !devices ? 'Loading…' : !devices.length ? 'No devices yet' : `${devices.length} devices · ${online === devices.length ? (devices.length === 2 ? 'both' : 'all') + ' online' : `${online} online`}`
 
-  const addButton = onAddSynology ? <Menu position="bottom-end">
+  const addButton = onAddMonitor ? <Menu position="bottom-end">
     <Menu.Target><Button size="xs">Add device</Button></Menu.Target>
     <Menu.Dropdown>
       <Menu.Item onClick={onAdd}>Install a Vigara agent</Menu.Item>
-      <Menu.Item onClick={onAddSynology}>Monitor a Synology NAS</Menu.Item>
+      <Menu.Item onClick={() => onAddMonitor('synology-snmp')}>Monitor a Synology NAS</Menu.Item>
+      <Menu.Item onClick={() => onAddMonitor('network-tcp')}>Monitor a network device</Menu.Item>
     </Menu.Dropdown>
   </Menu> : <Button size="xs" onClick={onAdd}>Add device</Button>
 
@@ -134,7 +139,7 @@ function DeviceList({ devices, error, onNavigate, onAdd, onAddSynology, onRefres
             <Table.Td className="vg-wide"><MetricBar width={64} value={row.memory} label={`${row.name} memory used`} /></Table.Td>
             <Table.Td className="vg-wide"><span className="vg-metric"><MetricBar width={64} warnAt={85} value={row.disk} label={`${row.name} fullest disk used`} />{row.diskMount && <small className="vg-dim vg-mount">{row.diskMount}</small>}</span></Table.Td>
             <Table.Td ta="right" className="vg-num vg-wide">{row.containers ?? '—'}</Table.Td>
-            <Table.Td className="vg-wide">{device.source === 'synology-snmp' ? 'SNMP' : <span className="vg-agent" title={`${health.label} · ${health.detail}`}><span className="vg-status-dot" data-tone={health.tone} aria-hidden="true" />{device.agentId ? (device.latest?.host?.agentVersion || device.agentVersion || 'unknown') : 'none'}</span>}</Table.Td>
+            <Table.Td className="vg-wide">{device.source === 'network-tcp' ? 'TCP' : device.source === 'synology-snmp' ? 'SNMP' : <span className="vg-agent" title={`${health.label} · ${health.detail}`}><span className="vg-status-dot" data-tone={health.tone} aria-hidden="true" />{device.agentId ? (device.latest?.host?.agentVersion || device.agentVersion || 'unknown') : 'none'}</span>}</Table.Td>
             <Table.Td ta="right"><Text size="sm" c="dimmed" title={row.lastSeenAt ? new Date(row.lastSeenAt).toLocaleString() : undefined}>{relativeTime(row.lastSeenAt)}</Text></Table.Td>
           </Table.Tr>
         })}</Table.Tbody>

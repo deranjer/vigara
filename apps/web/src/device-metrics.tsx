@@ -25,6 +25,8 @@ const metricLabels: Record<string, string> = {
   filesystem_free_bytes: 'Free disk space', filesystem_total_bytes: 'Total disk space',
   network_receive_bytes_per_second: 'Network receive rate', network_send_bytes_per_second: 'Network send rate',
   disk_read_bytes_per_second: 'Disk read rate', disk_write_bytes_per_second: 'Disk write rate', uptime_seconds: 'Uptime',
+  tplink_poll_success: 'TP-Link poll success', tplink_wan_uptime_seconds: 'WAN uptime', tplink_wired_clients: 'Wired clients',
+  tplink_wifi_clients: 'Wi-Fi clients', tplink_guest_clients: 'Guest clients', tplink_mesh_connected_nodes: 'Connected EasyMesh satellites',
 }
 const prettyName = (name: string) => metricLabels[name] ?? name.replaceAll('_', ' ').replace(/\b\w/g, (part) => part.toUpperCase())
 const labelValue = (key: string, value: string) => key === 'container_id' ? value.slice(0, 12) : value
@@ -68,7 +70,7 @@ export function AlertMetricExplorer({ device, onAlertSaved }: { device: Device; 
 /** Overlay up to five metrics over the range, or over a custom interval chosen by dragging across the chart. */
 function HistoryExplorer({ device, range, rateUnit, onAlertSaved }: { device: Device; range: string; rateUnit: RateUnit; onAlertSaved?: () => void }) {
   const deviceId = device.id
-  const observedAt = device.source === 'synology-snmp' ? device.telemetryObservedAt : undefined
+  const observedAt = device.source ? device.telemetryObservedAt : undefined
   const [history, setHistory] = useState<History | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -143,7 +145,7 @@ function HistoryExplorer({ device, range, rateUnit, onAlertSaved }: { device: De
   const selected = focusedKey ? candidates.get(focusedKey) ?? focus : candidates.size === 1 ? candidates.values().next().value : undefined
   const chartSeries = error ? [] : history?.series.filter((item) => metricNames.includes(item.name) && (!focusedKey || seriesKey(item) === focusedKey)) ?? []
   const mixedUnits = new Set(chartSeries.map((item) => item.unit)).size > 1
-  const sourceFor = (name: string) => device.source === 'synology-snmp' ? 'SNMP' : metricSource(name)
+  const sourceFor = (name: string) => device.source === 'network-tcp' ? (name.startsWith('tplink_') ? 'TP-Link' : 'Server TCP') : device.source === 'synology-snmp' ? 'SNMP' : metricSource(name)
   const nameFor = (name: string) => history?.metricLabels?.[name] ?? prettyName(name)
   const available = history?.metrics.filter((name) => source === 'All sources' || sourceFor(name) === source) ?? []
 
@@ -175,7 +177,7 @@ function HistoryExplorer({ device, range, rateUnit, onAlertSaved }: { device: De
         : history.metrics.length === 0 ? <Text c="dimmed" size="sm">This device has no recorded metrics.</Text>
         : <>
           <Group align="flex-start">
-            <Select label="Source" data={['All sources', 'Vigara Agent', 'SNMP']} value={source} allowDeselect={false} onChange={(value) => {
+            <Select label="Source" data={device.source === 'network-tcp' ? ['All sources', 'Server TCP', 'TP-Link'] : ['All sources', 'Vigara Agent', 'SNMP']} value={source} allowDeselect={false} onChange={(value) => {
               if (!value) return
               setSource(value)
               changeMetrics(metricNames.filter((name) => value === 'All sources' || sourceFor(name) === value))

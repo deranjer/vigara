@@ -2,8 +2,8 @@ root = "."
 tmp_dir = ".cache/air"
 
 [build]
-cmd = "go build -o ./.cache/bin/vigira ./apps/api/cmd/vigira"
-bin = ".cache/bin/vigira"
+cmd = "go build -o ./.cache/bin/vigara ./apps/api/cmd/vigara"
+bin = ".cache/bin/vigara"
 include_ext = ["go", "sql", "html", "css", "js"]
 exclude_dir = [".git", ".cache", "node_modules", "vendor", "apps/web/node_modules", "apps/web/dist"]
 exclude_regex = ["_test.go"]

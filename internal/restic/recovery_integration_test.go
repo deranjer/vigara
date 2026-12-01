@@ -14,19 +14,19 @@ import (
 	"time"
 )
 
-const recoveryDrillPassword = "vigira-disposable-restic-drill"
+const recoveryDrillPassword = "vigara-disposable-restic-drill"
 
 // TestResticRecoveryDrill exercises the managed runner against real Restic.
-// Set VIGIRA_RESTIC_DRILL=1 to opt in; all repository and fixture data lives
+// Set VIGARA_RESTIC_DRILL=1 to opt in; all repository and fixture data lives
 // beneath t.TempDir and is removed when the test exits.
 func TestResticRecoveryDrill(t *testing.T) {
-	if os.Getenv("VIGIRA_RESTIC_DRILL") != "1" {
-		t.Skip("set VIGIRA_RESTIC_DRILL=1 to run the real Restic recovery drill")
+	if os.Getenv("VIGARA_RESTIC_DRILL") != "1" {
+		t.Skip("set VIGARA_RESTIC_DRILL=1 to run the real Restic recovery drill")
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	executable := os.Getenv("VIGIRA_RESTIC_EXECUTABLE")
+	executable := os.Getenv("VIGARA_RESTIC_EXECUTABLE")
 	if executable == "" {
 		executable = "restic"
 	}

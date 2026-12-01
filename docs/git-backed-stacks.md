@@ -8,7 +8,7 @@ The Compose stacks page provides Cards and Table views, search across stack/proj
 
 **Git settings** displays the repository URL, branch and authentication method and can test or save them. Settings are stored in PostgreSQL and override the environment defaults without restarting the app. Choose native **GitHub App** authentication for GitHub, or **Server credentials** for service-account SSH keys and Git credential helpers. The connection test reads the selected branch; branch write access is checked on stack Save. The browser does not accept embedded passwords/tokens or arbitrary local filesystem repositories; the existing environment-configured local test repository can be retained. Finish/discard stored drafts and resolve active or uncertain deployments before switching repository or branch. Switching sources does not migrate stacks or detach their device bindings.
 
-**New stack** creates a named draft on an enrolled device with Docker deployment access. The updated agent provisions a new folder under its locally configured managed root (VIGIRA_COMPOSE_MANAGED_ROOT, default /var/lib/vigira-agent/compose-stacks). The root must be writable by the agent and allowed by its service sandbox. Existing folders, Compose project names and bindings cannot be adopted through this flow. Target markers persist across agent restarts. Creating a stack neither commits nor starts containers; edit the generated files, Save, then Preview and Deploy. Existing approved targets remain available from the same dialog.
+**New stack** creates a named draft on an enrolled device with Docker deployment access. The updated agent provisions a new folder under its locally configured managed root (VIGARA_COMPOSE_MANAGED_ROOT, default /var/lib/vigira-agent/compose-stacks). The root must be writable by the agent and allowed by its service sandbox. Existing folders, Compose project names and bindings cannot be adopted through this flow. Target markers persist across agent restarts. Creating a stack neither commits nor starts containers; edit the generated files, Save, then Preview and Deploy. Existing approved targets remain available from the same dialog.
 
 ## Repository setup
 
@@ -20,15 +20,15 @@ It uses the HTTPS address entered during setup (or the Caddy hostname) for App
 callbacks, forwards the key into the API container, and persists the Git cache
 with the chosen named-volume or bind storage. After startup, follow the printed
 **Compose stacks → Git settings → GitHub App → Connect with GitHub** instructions.
-If setup has no HTTPS address yet, set `VIGIRA_PUBLIC_URL` in the existing `.env`
+If setup has no HTTPS address yet, set `VIGARA_PUBLIC_URL` in the existing `.env`
 before connecting. Preserve this file and its keys during upgrades; rerunning the
 initial installer is not an upgrade path.
 
 Configure these settings once on the API server:
 
 ```text
-VIGIRA_PUBLIC_URL=https://vigara.example.com
-VIGIRA_GITHUB_APP_MASTER_KEY=<base64-encoded random 32-byte key>
+VIGARA_PUBLIC_URL=https://vigara.example.com
+VIGARA_GITHUB_APP_MASTER_KEY=<base64-encoded random 32-byte key>
 ```
 
 Generate the master key with `openssl rand -base64 32`. Keep it in your server's secret configuration, use the same key on every API replica, and back it up separately from PostgreSQL. Keep it unchanged across restarts. The App's RSA private key is encrypted with AES-256-GCM before it is stored in PostgreSQL, including during unfinished registration. Losing the master key requires reconnecting an App; replacing it does not re-encrypt existing credentials. This key is separate from the managed-backup master key. GitHub App setup is disabled when it is unset; server-credential authentication continues to work.
@@ -58,12 +58,12 @@ Administrators can prepare logical server profiles and assignment manifests thro
 Use a dedicated repository with an existing branch and at least one initial commit. Configure these variables on the API server:
 
 ```text
-VIGIRA_STACK_GIT_URL=ssh://git@example.com/home/compose-stacks.git
-VIGIRA_STACK_GIT_BRANCH=main
-VIGIRA_STACK_GIT_DIR=/var/lib/vigira/stacks.git
-VIGIRA_STACK_TARGETS_FILE=/etc/vigira/stack-targets.json
-VIGIRA_SOPS_BINARY=/usr/bin/sops
-VIGIRA_COMPOSE_EDITOR_AGE_IDENTITY=/etc/vigira/keys/editor/editor.txt
+VIGARA_STACK_GIT_URL=ssh://git@example.com/home/compose-stacks.git
+VIGARA_STACK_GIT_BRANCH=main
+VIGARA_STACK_GIT_DIR=/var/lib/vigira/stacks.git
+VIGARA_STACK_TARGETS_FILE=/etc/vigara/stack-targets.json
+VIGARA_SOPS_BINARY=/usr/bin/sops
+VIGARA_COMPOSE_EDITOR_AGE_IDENTITY=/etc/vigara/keys/editor/editor.txt
 ```
 
 Git authenticates as the Vigara service account, using its normal SSH configuration or Git credential helper. Credentials and private keys are configured outside the browser. Configure known_hosts in advance; interactive prompts are disabled. Grant write access to the selected branch, without force-push or delete rights. A branch requiring pull requests cannot use this direct-save workflow.
@@ -97,12 +97,12 @@ Replace the example UUID with the actual enrolled agent ID. The first validation
 The first runner supports Linux. The agent needs the Docker CLI and a modern Compose plugin supporting `config --format json` and `up --wait`. Both the agent's local configuration and enrollment scope must grant `docker.deploy`:
 
 ```text
-VIGIRA_DOCKER_ENABLED=true
-VIGIRA_DOCKER_MODE=deploy
-VIGIRA_DOCKER_HOST=unix:///var/run/docker.sock
-VIGIRA_COMPOSE_TARGETS_FILE=/etc/vigira/compose-targets.json
-VIGIRA_SOPS_BINARY=/usr/bin/sops
-VIGIRA_COMPOSE_AGE_IDENTITY=/etc/vigira/keys/target-age.txt
+VIGARA_DOCKER_ENABLED=true
+VIGARA_DOCKER_MODE=deploy
+VIGARA_DOCKER_HOST=unix:///var/run/docker.sock
+VIGARA_COMPOSE_TARGETS_FILE=/etc/vigara/compose-targets.json
+VIGARA_SOPS_BINARY=/usr/bin/sops
+VIGARA_COMPOSE_AGE_IDENTITY=/etc/vigara/keys/target-age.txt
 ```
 
 Example device target file:
@@ -166,7 +166,7 @@ Imports and new managed stacks provision three independent age recipient classes
 ]
 ```
 
-The **Environment** tab masks values by default. **Reveal and edit** first stores the current ciphertext draft, then explicitly decrypts its declared encrypted input with the central editor identity. The API requires administrator deployment permission and successfully records a metadata-only audit event before returning plaintext. It selects the exact user-owned draft version and file digest (or an immutable Git revision through the API); the browser cannot submit arbitrary ciphertext or private-key paths for decryption. This operation uses the API server and works while the target device is offline. Automatically provisioned stacks default to a protected editor identity in the persisted Git cache at `import-keys/editor.age`. To use an existing identity, configure `VIGIRA_COMPOSE_EDITOR_AGE_IDENTITY` as an absolute path: a service-owned `0600` file in a service-owned `0700` directory on Linux. Mount it separately from Git, PostgreSQL and recovery media. A missing or incorrect key fails without exposing SOPS diagnostics. Secret file operations fail closed on Windows until service-account ACL support exists.
+The **Environment** tab masks values by default. **Reveal and edit** first stores the current ciphertext draft, then explicitly decrypts its declared encrypted input with the central editor identity. The API requires administrator deployment permission and successfully records a metadata-only audit event before returning plaintext. It selects the exact user-owned draft version and file digest (or an immutable Git revision through the API); the browser cannot submit arbitrary ciphertext or private-key paths for decryption. This operation uses the API server and works while the target device is offline. Automatically provisioned stacks default to a protected editor identity in the persisted Git cache at `import-keys/editor.age`. To use an existing identity, configure `VIGARA_COMPOSE_EDITOR_AGE_IDENTITY` as an absolute path: a service-owned `0600` file in a service-owned `0700` directory on Linux. Mount it separately from Git, PostgreSQL and recovery media. A missing or incorrect key fails without exposing SOPS diagnostics. Secret file operations fail closed on Windows until service-account ACL support exists.
 
 **Enter replacement** accepts complete replacement dotenv contents without revealing existing values. **Encrypt into draft** encrypts in memory to the configured editor, target and recovery recipient policy, checks the exact source draft again, and returns ciphertext plus the updated interpolation descriptor and recipient references in `vigara-stack.yaml`. It clears the plaintext form as encryption starts, including on failure. Save the draft to commit the encrypted result. Secret requests and responses use `no-store`; plaintext is held only in the active form, outside persisted drafts, browser storage, the source editor and query caches. Hide, tab/stack changes, other stack operations, and page visibility changes clear the form and invalidate pending reveal responses. Browser and server runtimes may retain old string allocations until garbage collection; clearing the form is not a secure memory-erasure guarantee. Use `${VARIABLE}` in Compose to consume the values. Dotenv editing is limited to 64 KiB.
 
@@ -216,7 +216,7 @@ Configuration history does not reverse application migrations or restore applica
 
 ## Verification
 
-Run the Go suite with an isolated PostgreSQL database configured through `VIGIRA_TEST_DATABASE_URL`, plus the web build, lint and tests. Git integration tests create local disposable repositories and cover saving, unrelated updates, conflicts, history, restoration and rejected pushes. Linux runner tests cover input boundaries, storage-path validation, stale previews and idempotent jobs. Live deployments require the device setup above and are deliberately separate from unit tests.
+Run the Go suite with an isolated PostgreSQL database configured through `VIGARA_TEST_DATABASE_URL`, plus the web build, lint and tests. Git integration tests create local disposable repositories and cover saving, unrelated updates, conflicts, history, restoration and rejected pushes. Linux runner tests cover input boundaries, storage-path validation, stale previews and idempotent jobs. Live deployments require the device setup above and are deliberately separate from unit tests.
 
 ### Compose editor
 

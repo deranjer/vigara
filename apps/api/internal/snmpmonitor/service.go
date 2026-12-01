@@ -26,7 +26,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const MasterKeyVar = "VIGIRA_SNMP_MASTER_KEY"
+const MasterKeyVar = "VIGARA_SNMP_MASTER_KEY"
 const pollInterval = time.Minute
 const maxMonitors = 64
 
@@ -58,6 +58,7 @@ func New(pool *pgxpool.Pool, authService *auth.Service, encodedKey string) (*Ser
 }
 
 func (s *Service) Register(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/inventory/synology/status", s.status)
 	mux.HandleFunc("POST /api/inventory/synology", s.save)
 	mux.HandleFunc("PUT /api/inventory/synology/{deviceID}", s.save)
 	mux.HandleFunc("POST /api/inventory/synology/{deviceID}/browse", s.browse)
@@ -153,7 +154,7 @@ func (s *Service) open(deviceID, address, version string, sealed []byte) (string
 	return string(community), err
 }
 
-func (s *Service) authorizeAdmin(w http.ResponseWriter, r *http.Request) (auth.User, bool) {
+func (s *Service) requireAdmin(w http.ResponseWriter, r *http.Request) (auth.User, bool) {
 	if !auth.SameOrigin(r) {
 		http.Error(w, "request origin rejected", http.StatusForbidden)
 		return auth.User{}, false
@@ -167,11 +168,30 @@ func (s *Service) authorizeAdmin(w http.ResponseWriter, r *http.Request) (auth.U
 		http.Error(w, "administrator access required", http.StatusForbidden)
 		return auth.User{}, false
 	}
+	return actor, true
+}
+
+func (s *Service) authorizeAdmin(w http.ResponseWriter, r *http.Request) (auth.User, bool) {
+	actor, ok := s.requireAdmin(w, r)
+	if !ok {
+		return auth.User{}, false
+	}
 	if s.key == nil {
-		http.Error(w, "Set "+MasterKeyVar+" on the Vigara server to configure SNMP monitoring.", http.StatusServiceUnavailable)
+		http.Error(w, "SNMP monitoring requires "+MasterKeyVar+" in the Vigara server environment to encrypt saved credentials.", http.StatusServiceUnavailable)
 		return auth.User{}, false
 	}
 	return actor, true
+}
+
+func (s *Service) status(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(struct {
+		Configured bool `json:"configured"`
+	}{Configured: s.key != nil})
 }
 
 func validDeviceID(value string) bool {

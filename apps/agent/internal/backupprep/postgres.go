@@ -73,7 +73,7 @@ func PostgreSQL(ctx context.Context, config PostgreSQLConfig) (*Prepared, error)
 			return nil, errors.New("PostgreSQL staging directory must exist")
 		}
 	}
-	directory, err := os.MkdirTemp(parent, "vigira-pg-")
+	directory, err := os.MkdirTemp(parent, "vigara-pg-")
 	if err != nil {
 		return nil, errors.New("could not create private PostgreSQL staging directory")
 	}

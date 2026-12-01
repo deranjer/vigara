@@ -40,7 +40,7 @@ def main() -> int:
         path = output / filename
         env = os.environ.copy()
         env.update({"GOOS": goos, "GOARCH": goarch, "CGO_ENABLED": "0"})
-        subprocess.run(["go", "build", "-trimpath", "-ldflags", f"-X github.com/deranjer/vigara/apps/agent/internal/runtime.AgentVersion={version}", "-o", str(path), "./apps/agent/cmd/vigira-agent"], cwd=ROOT, env=env, check=True)
+        subprocess.run(["go", "build", "-trimpath", "-ldflags", f"-X github.com/deranjer/vigara/apps/agent/internal/runtime.AgentVersion={version}", "-o", str(path), "./apps/agent/cmd/vigara-agent"], cwd=ROOT, env=env, check=True)
         restic_name = f"restic-{target}" + (".exe" if goos == "windows" else "")
         # Build the pinned upstream module through Go's checksum database.
         # No host package manager or unverified release download is involved.

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/deranjer/vigara/internal/envcompat"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -32,7 +31,6 @@ import (
 )
 
 func main() {
-	envcompat.ApplyAliases()
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	if err := execute(os.Args[1:], logger); err != nil {
 		logger.Error("agent stopped", "error", err)
@@ -131,9 +129,9 @@ func discoverCompose(args []string) error {
 	if *root == "" {
 		return errors.New("compose-discover requires --root")
 	}
-	host := strings.TrimSpace(os.Getenv("VIGIRA_DOCKER_HOST"))
+	host := strings.TrimSpace(os.Getenv("VIGARA_DOCKER_HOST"))
 	if host == "" {
-		return errors.New("compose-discover requires locally configured VIGIRA_DOCKER_HOST")
+		return errors.New("compose-discover requires locally configured VIGARA_DOCKER_HOST")
 	}
 	collector, err := dockercollector.New(dockercollector.Config{Enabled: true, Host: host})
 	if err != nil {
@@ -157,10 +155,10 @@ func discoverCompose(args []string) error {
 }
 
 func extractStatePath(args []string) (string, []string) {
-	path := os.Getenv("VIGIRA_AGENT_CONFIG")
+	path := os.Getenv("VIGARA_AGENT_CONFIG")
 	if path == "" {
 		if dir, err := os.UserConfigDir(); err == nil {
-			path = defaultStatePath(dir)
+			path = agentruntime.DefaultStatePath(dir)
 		}
 	}
 	if path == "" {
@@ -199,10 +197,10 @@ func runAgent(client *agentruntime.Client, logger *slog.Logger) error {
 // registerDocker offers the Docker read methods over the live channel, but only when
 // the local operator enabled Docker collection with a valid endpoint.
 func registerDocker(live *agentchannel.Client, logger *slog.Logger) {
-	if !strings.EqualFold(strings.TrimSpace(os.Getenv("VIGIRA_DOCKER_ENABLED")), "true") {
+	if !strings.EqualFold(strings.TrimSpace(os.Getenv("VIGARA_DOCKER_ENABLED")), "true") {
 		return
 	}
-	api, err := dockerapi.New(strings.TrimSpace(os.Getenv("VIGIRA_DOCKER_HOST")), nil)
+	api, err := dockerapi.New(strings.TrimSpace(os.Getenv("VIGARA_DOCKER_HOST")), nil)
 	if err != nil {
 		logger.Warn("Docker live views are unavailable: the Docker endpoint configuration is invalid")
 		return
@@ -210,29 +208,29 @@ func registerDocker(live *agentchannel.Client, logger *slog.Logger) {
 	if protocol.DockerTier(live.Capabilities()) == protocol.DockerModeDeploy {
 		targets := map[string]composedeploy.Target{}
 		validTargets := true
-		if file := os.Getenv("VIGIRA_COMPOSE_TARGETS_FILE"); file != "" {
+		if file := os.Getenv("VIGARA_COMPOSE_TARGETS_FILE"); file != "" {
 			data, readErr := os.ReadFile(file)
 			if readErr != nil || json.Unmarshal(data, &targets) != nil {
 				logger.Warn("Compose deployment targets are invalid")
 				validTargets = false
 			}
 		}
-		managedRoot := os.Getenv("VIGIRA_COMPOSE_MANAGED_ROOT")
+		managedRoot := os.Getenv("VIGARA_COMPOSE_MANAGED_ROOT")
 		if managedRoot == "" {
 			managedRoot = "/var/lib/vigira-agent/compose-stacks"
 		}
 		if validTargets {
-			composedeploy.Register(live, &composedeploy.Runner{ManagedRoot: managedRoot, StackOwner: strings.TrimSpace(os.Getenv("VIGIRA_COMPOSE_OWNER")), Targets: targets, DockerHost: strings.TrimSpace(os.Getenv("VIGIRA_DOCKER_HOST")), SOPS: os.Getenv("VIGIRA_SOPS_BINARY"), Identity: os.Getenv("VIGIRA_COMPOSE_AGE_IDENTITY")})
+			composedeploy.Register(live, &composedeploy.Runner{ManagedRoot: managedRoot, StackOwner: strings.TrimSpace(os.Getenv("VIGARA_COMPOSE_OWNER")), Targets: targets, DockerHost: strings.TrimSpace(os.Getenv("VIGARA_DOCKER_HOST")), SOPS: os.Getenv("VIGARA_SOPS_BINARY"), Identity: os.Getenv("VIGARA_COMPOSE_AGE_IDENTITY")})
 		}
 	}
 	dockerchannel.Register(live, api)
 	dockerchannel.RegisterResources(live, api)
-	filesMode := strings.ToLower(strings.TrimSpace(os.Getenv("VIGIRA_DOCKER_FILES")))
+	filesMode := strings.ToLower(strings.TrimSpace(os.Getenv("VIGARA_DOCKER_FILES")))
 	if filesMode == "read" || filesMode == "write" {
-		if runtime.GOOS != "linux" || !strings.HasPrefix(strings.TrimSpace(os.Getenv("VIGIRA_DOCKER_HOST")), "unix://") {
+		if runtime.GOOS != "linux" || !strings.HasPrefix(strings.TrimSpace(os.Getenv("VIGARA_DOCKER_HOST")), "unix://") {
 			logger.Warn("mount file access requires an agent on the native Linux Docker host with a local Unix socket")
 		} else if protocol.DockerTierRank(protocol.DockerTier(live.Capabilities())) >= protocol.DockerTierRank(protocol.DockerModeExec) {
-			backupDir := os.Getenv("VIGIRA_DOCKER_FILES_BACKUP_DIR")
+			backupDir := os.Getenv("VIGARA_DOCKER_FILES_BACKUP_DIR")
 			if backupDir == "" {
 				backupDir = "/var/lib/vigira-agent/mount-file-backups"
 			}

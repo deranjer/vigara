@@ -12,9 +12,9 @@ import (
 )
 
 const (
-	GotifyURLVar          = "VIGIRA_GOTIFY_URL"
-	GotifyTokenVar        = "VIGIRA_GOTIFY_TOKEN"
-	DiscordWebhookURLVar  = "VIGIRA_DISCORD_WEBHOOK_URL"
+	GotifyURLVar          = "VIGARA_GOTIFY_URL"
+	GotifyTokenVar        = "VIGARA_GOTIFY_TOKEN"
+	DiscordWebhookURLVar  = "VIGARA_DISCORD_WEBHOOK_URL"
 	GotifyTargetID        = "gotify"
 	DiscordTargetID       = "discord"
 	httpTimeout           = 10 * time.Second
@@ -130,7 +130,7 @@ func fromEnv(getenv func(string) string) ([]Target, error) {
 	targets := make([]Target, 0, 3)
 	if ntfyURL != "" || ntfyTopic != "" || ntfyToken != "" {
 		if ntfyURL == "" || ntfyTopic == "" {
-			return nil, errors.New("ntfy requires both VIGIRA_NTFY_URL and VIGIRA_NTFY_TOPIC")
+			return nil, errors.New("ntfy requires both VIGARA_NTFY_URL and VIGARA_NTFY_TOPIC")
 		}
 		target, err := newNtfyTarget(ntfyURL, ntfyTopic, ntfyToken, newHTTPClient())
 		if err != nil {
@@ -142,7 +142,7 @@ func fromEnv(getenv func(string) string) ([]Target, error) {
 		// Disabled.
 	} else {
 		if gotifyURL == "" || gotifyToken == "" {
-			return nil, errors.New("Gotify requires both VIGIRA_GOTIFY_URL and VIGIRA_GOTIFY_TOKEN")
+			return nil, errors.New("Gotify requires both VIGARA_GOTIFY_URL and VIGARA_GOTIFY_TOKEN")
 		}
 		target, err := newGotifyTarget(gotifyURL, gotifyToken, newHTTPClient())
 		if err != nil {

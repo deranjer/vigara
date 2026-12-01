@@ -41,13 +41,13 @@ func TestPostgreSQLRejectsPasswordAndArbitraryEnvironment(t *testing.T) {
 		{"PGOPTIONS": "-c role=superuser"},
 		{"PGSERVICE": "unreviewed-service"},
 		{"PATH": "attacker-controlled"},
-		{"PGUSER": "vigira"},
+		{"PGUSER": "vigara"},
 	} {
 		if err := ValidatePostgreSQLConfig(PostgreSQLConfig{Environment: environment}); err == nil {
 			t.Errorf("accepted unsafe PostgreSQL environment %v", environment)
 		}
 	}
-	if err := ValidatePostgreSQLConfig(PostgreSQLConfig{Environment: map[string]string{"PGUSER": "vigira", "PGDATABASE": "vigira"}}); err != nil {
+	if err := ValidatePostgreSQLConfig(PostgreSQLConfig{Environment: map[string]string{"PGUSER": "vigara", "PGDATABASE": "vigara"}}); err != nil {
 		t.Fatalf("rejected valid explicit connection settings: %v", err)
 	}
 }

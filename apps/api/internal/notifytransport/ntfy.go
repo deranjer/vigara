@@ -11,9 +11,9 @@ import (
 )
 
 const (
-	NtfyURLVar     = "VIGIRA_NTFY_URL"
-	NtfyTopicVar   = "VIGIRA_NTFY_TOPIC"
-	NtfyTokenVar   = "VIGIRA_NTFY_TOKEN"
+	NtfyURLVar     = "VIGARA_NTFY_URL"
+	NtfyTopicVar   = "VIGARA_NTFY_TOPIC"
+	NtfyTokenVar   = "VIGARA_NTFY_TOKEN"
 	NtfyTargetID   = "ntfy"
 	maxNtfyMessage = 4096
 )
@@ -40,13 +40,13 @@ type ntfyPayload struct {
 func newNtfyTarget(baseURL, topic, token string, client *http.Client) (Target, error) {
 	endpoint, host, err := ntfyEndpoint(baseURL)
 	if err != nil {
-		return Target{}, errors.New("VIGIRA_NTFY_URL must be an HTTP or HTTPS server URL without credentials, query, or fragment")
+		return Target{}, errors.New("VIGARA_NTFY_URL must be an HTTP or HTTPS server URL without credentials, query, or fragment")
 	}
 	if !ntfyTopicPattern.MatchString(topic) {
-		return Target{}, errors.New("VIGIRA_NTFY_TOPIC must be 1-64 letters, digits, '-' or '_'")
+		return Target{}, errors.New("VIGARA_NTFY_TOPIC must be 1-64 letters, digits, '-' or '_'")
 	}
 	if token != "" && !validGotifyToken(token) {
-		return Target{}, errors.New("VIGIRA_NTFY_TOKEN must be a printable access token")
+		return Target{}, errors.New("VIGARA_NTFY_TOKEN must be a printable access token")
 	}
 	if client == nil {
 		client = newHTTPClient()

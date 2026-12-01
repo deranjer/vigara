@@ -21,9 +21,9 @@ import (
 
 func logValueTestPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	raw := os.Getenv("VIGIRA_TEST_DATABASE_URL")
+	raw := os.Getenv("VIGARA_TEST_DATABASE_URL")
 	if raw == "" {
-		t.Skip("set VIGIRA_TEST_DATABASE_URL for PostgreSQL integration tests")
+		t.Skip("set VIGARA_TEST_DATABASE_URL for PostgreSQL integration tests")
 	}
 	ctx := context.Background()
 	admin, err := pgx.Connect(ctx, raw)

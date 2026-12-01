@@ -237,8 +237,8 @@ func TestRejectUnsafeIdentityFiles(t *testing.T) {
 
 func cryptoTools(t *testing.T) (string, string) {
 	t.Helper()
-	sops := os.Getenv("VIGIRA_SOPS_BINARY")
-	keygen := os.Getenv("VIGIRA_AGE_KEYGEN_BINARY")
+	sops := os.Getenv("VIGARA_SOPS_BINARY")
+	keygen := os.Getenv("VIGARA_AGE_KEYGEN_BINARY")
 	if sops == "" {
 		sops, _ = exec.LookPath("sops")
 	}

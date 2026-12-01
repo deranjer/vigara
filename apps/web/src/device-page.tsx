@@ -7,6 +7,8 @@ import type { ContainerInfo, HostEntry } from './container-utils'
 import { DeviceMetrics } from './device-metrics'
 import { DeviceOverview } from './device-overview'
 import { DeleteDevice, DeviceInfo, DeviceSettings } from './device-panels'
+import { NetworkMonitorOverview, NetworkMonitorSettings } from './network-monitor'
+import { TPLinkCredentials, TPLinkTelemetry } from './tplink-test'
 import { getJson, statusLabel, type Device } from './device-types'
 import { agentHealth, containersByStack, deviceTab, osName, shortUptime, type DeviceTab } from './device-utils'
 import { deviceTone } from './overview-utils'
@@ -37,20 +39,23 @@ function useHost(agentId: string | null | undefined): HostEntry | null {
 }
 
 export function DevicePage({ device, tab: rawTab, role, onNavigate, onRefresh, onDeleted, onReinstall }: Props) {
-  if (device.source === 'synology-snmp') {
-    return <SynologyPage device={device} tab={rawTab} role={role} onNavigate={onNavigate} onRefresh={onRefresh} onDeleted={onDeleted} />
+  if (device.source) {
+    return <ServerMonitorPage device={device} tab={rawTab} role={role} onNavigate={onNavigate} onRefresh={onRefresh} onDeleted={onDeleted} />
   }
   return <AgentDevicePage device={device} tab={rawTab} role={role} onNavigate={onNavigate} onRefresh={onRefresh} onDeleted={onDeleted} onReinstall={onReinstall} />
 }
 
-function SynologyPage({ device, tab: rawTab, role, onNavigate, onRefresh, onDeleted }: Omit<Props, 'onReinstall'>) {
+function ServerMonitorPage({ device, tab: rawTab, role, onNavigate, onRefresh, onDeleted }: Omit<Props, 'onReinstall'>) {
   const admin = role === 'admin'
-  const tab = rawTab === 'metrics' || (admin && (rawTab === 'settings' || rawTab === 'mib')) ? rawTab : 'overview'
+  const synology = device.source === 'synology-snmp'
+  const canBrowseMIB = synology && admin
+  const tab = rawTab === 'metrics' || (admin && rawTab === 'settings') || (canBrowseMIB && rawTab === 'mib') ? rawTab : 'overview'
   return <div className="vg-page vg-device">
     <header className="vg-device-head">
       <div className="vg-device-title">
         <Group gap="sm"><Title order={1}>{device.name}</Title><StatusText tone={deviceTone(device.status)}>{statusLabel[device.status]}</StatusText></Group>
-        <Text size="sm" c="dimmed" mt={4}>Synology {device.snmpVersion === '3' ? 'SNMPv3' : 'SNMP v2c'} · {device.target}</Text>
+        <Text size="sm" c="dimmed" mt={4}>{synology ? `Synology ${device.snmpVersion === '3' ? 'SNMPv3' : 'SNMP v2c'} · ${device.target}`
+          : `TCP · ${device.target?.includes(':') ? `[${device.target}]` : device.target}:${device.port}`}</Text>
       </div>
       <Button size="xs" variant="default" onClick={onRefresh}>Refresh</Button>
     </header>
@@ -58,14 +63,18 @@ function SynologyPage({ device, tab: rawTab, role, onNavigate, onRefresh, onDele
       <Tabs.List mb="lg">
         <Tabs.Tab value="overview">Overview</Tabs.Tab>
         <Tabs.Tab value="metrics">Metrics</Tabs.Tab>
-        {admin && <Tabs.Tab value="mib">MIB browser</Tabs.Tab>}
+        {canBrowseMIB && <Tabs.Tab value="mib">MIB browser</Tabs.Tab>}
         {admin && <Tabs.Tab value="settings">Settings</Tabs.Tab>}
       </Tabs.List>
-      <Tabs.Panel value="overview"><SynologyOverview device={device} /></Tabs.Panel>
+      <Tabs.Panel value="overview">{synology ? <SynologyOverview device={device} /> : <Stack gap="lg">
+        <NetworkMonitorOverview device={device} />
+        {admin && <TPLinkTelemetry deviceId={device.id} />}
+      </Stack>}</Tabs.Panel>
       <Tabs.Panel value="metrics"><DeviceMetrics device={device} /></Tabs.Panel>
-      {admin && <Tabs.Panel value="mib"><SynologyMIBBrowser deviceId={device.id} /></Tabs.Panel>}
+      {canBrowseMIB && <Tabs.Panel value="mib"><SynologyMIBBrowser deviceId={device.id} /></Tabs.Panel>}
       {admin && <Tabs.Panel value="settings"><Stack gap="lg">
-        <SynologyMonitorSettings device={device} onSaved={onRefresh} />
+        {synology ? <SynologyMonitorSettings device={device} onSaved={onRefresh} /> : <NetworkMonitorSettings device={device} onSaved={onRefresh} />}
+        {!synology && <TPLinkCredentials key={`${device.target}:${device.port}`} deviceId={device.id} />}
         <DeleteDevice device={device} onDeleted={onDeleted} />
       </Stack></Tabs.Panel>}
     </Tabs>

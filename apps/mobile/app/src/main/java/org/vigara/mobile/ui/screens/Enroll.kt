@@ -106,7 +106,7 @@ fun AddDeviceScreen(api: VigaraApi, user: User, onBack: () -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!user.isAdmin) { InfoBanner("Only administrators can enroll devices."); return@Column }
                 message?.let { InfoBanner(it) }
-                if (a.serverUrls.isEmpty()) InfoBanner("No server URL is configured. Set VIGIRA_PUBLIC_URL to the HTTPS address agents can reach (or allow insecure HTTP on a trusted network) and restart the server.")
+                if (a.serverUrls.isEmpty()) InfoBanner("No server URL is configured. Set VIGARA_PUBLIC_URL to the HTTPS address agents can reach (or allow insecure HTTP on a trusted network) and restart the server.")
                 if (a.targets.isEmpty()) InfoBanner("Agent bundles are not ready yet. The server is downloading and verifying agent releases; this list refreshes automatically.")
                 Text("Server address the agent will connect to", style = MaterialTheme.typography.labelMedium)
                 a.serverUrls.forEach { o -> FilterChip(serverUrl == o.url, { serverUrl = o.url }, enabled = session.isEmpty(), label = { Text(if (o.secure) o.url else "${o.url} (HTTP)") }) }
@@ -190,7 +190,7 @@ fun McpScreen(api: VigaraApi, user: User, onBack: () -> Unit, onManage: () -> Un
                     } else {
                         InfoBanner(if (user.isAdmin) "Enable MCP by setting the variables below on the API server, then recreate its container." else "Ask your server administrator to enable MCP.")
                         SectionTitle("Server setup")
-                        MonoBlock("VIGIRA_MCP_URL=$origin\nVIGIRA_COOKIE_SECURE=true")
+                        MonoBlock("VIGARA_MCP_URL=$origin\nVIGARA_COOKIE_SECURE=true")
                         Text("Use your public HTTPS origin without /mcp. Route /mcp, /oauth/* and /.well-known/oauth-* to Vigara, preserving Host, with no extra proxy login on those routes.", style = MaterialTheme.typography.bodySmall)
                     }
                     SectionTitle("Connect ChatGPT")

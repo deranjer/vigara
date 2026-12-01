@@ -24,7 +24,79 @@ Sources: [Archer BE550 v1.60 support and downloads](https://www.tp-link.com/us/s
 [Archer BE550 user guide](https://static.tp-link.com/upload/manual/2023/202307/20230721/1910013423_Archer%20BE550_UG_REV1.0.0.pdf),
 [TP-Link EasyMesh overview](https://www.tp-link.com/us/support/faq/3529/).
 
-## Available check
+## Monitor from the Vigara server
+
+Sign in as an administrator and choose **Devices → Add device → Monitor a network device**.
+Add the Archer BE550 at `192.168.1.1` and the RE653BE at `192.168.1.254` as
+separate devices, using TCP port `80` on each for the documented setup. Use
+the management port configured on each device if it differs.
+
+The Vigara server or its container must be able to reach those addresses.
+It checks each port once a minute with a 1.5-second timeout. Each device has
+an overview with its last check, **Metrics → Connectivity checks** for
+reachability and successful connection times, and **Settings** to edit or
+delete the monitor. To alert when the port cannot be reached, create a metric
+alert on **Check success** with **Below 1**.
+
+Once server polling is working, remove the old TP-Link entries from the
+agent's local check configuration if you previously used the agent option.
+Earlier measurements stay on that agent's record.
+
+## Experimental router status and EasyMesh probe
+
+Set `VIGARA_TPLINK_MASTER_KEY` in the Vigara server process or container
+environment to 32 random bytes encoded in base64. Back up the key separately
+from the database and keep it across restarts. On the BE550 device page,
+open **Settings → TP-Link password** and save the local router password.
+Vigara polls every five minutes. **Overview → TP-Link telemetry** shows the
+latest reading, the next check, and any collection problems. Use **Refresh
+now** for a manual poll. The overview retains the last available snapshot
+if a poll fails completely. An authentication rejection pauses automatic
+polling until credentials are replaced or a manual check succeeds.
+**Metrics → Metric explorer → TP-Link** shows historical measurements.
+A change to the monitor IP or port
+clears its saved password. The extender's EasyMesh data uses the BE550's
+credential.
+
+The Go client in `internal/tplink` uses the BE550's private web API. The
+BE550 at `192.168.1.1` advertises the SG CLS L1 STAGE2 protocol this client
+implements. The overview can show WAN addresses and uptime, client counts,
+router firmware and hardware versions, configured IPv4 port forwards,
+EasyMesh status and satellite firmware, and up to 50 rows from the router's
+system log. The WAN address comes from the router and may be private or
+shared behind upstream NAT. Firmware determines which fields are returned.
+Only administrators can read the detailed snapshot. Port forwards and log
+rows are kept in the latest snapshot and are excluded from metric history.
+The CLI also supports a one-shot read independently of the saved password.
+
+Run the public compatibility check without submitting credentials:
+
+```sh
+go run ./cmd/tplink-check -address 192.168.1.1:80 -probe
+```
+
+For an authenticated test on Windows PowerShell, enter the local router
+password at the masked prompt:
+
+```powershell
+$routerPassword = Read-Host 'BE550 local password' -AsSecureString
+try {
+    $secret = [System.Net.NetworkCredential]::new('', $routerPassword)
+    $secret.Password | go run ./cmd/tplink-check -address 192.168.1.1:80
+} finally {
+    Remove-Variable -Name secret, routerPassword -ErrorAction SilentlyContinue
+}
+```
+
+The command logs out after reading the status and EasyMesh node list. Close
+any existing admin session before an authenticated test, since the router can
+limit concurrent logins. Firmware updates can change the private API.
+A bare HTTP 403 does not identify the cause. If the probe reports an
+unexplained 403, check whether the router's local-password web login works
+and sign out there before trying the probe again.
+[Protocol reference](https://github.com/AlexandrErohin/TP-Link-Archer-C6U/blob/main/tplinkrouterc6u/client/sg.py)
+
+## Optional check from an agent
 
 Vigara's existing opt-in network check supports bounded TCP connection checks
 to literal private or local IP addresses. The
@@ -33,7 +105,7 @@ file is configured for the reported LAN addresses, `192.168.1.1` and
 `192.168.1.254`, using the observed HTTP management port 80. Change the
 port to the one shown in the browser address when opening each device's web
 interface. Enable the file with
-`VIGIRA_NETWORK_CHECKS_CONFIG` as described in the agent configuration guide.
+`VIGARA_NETWORK_CHECKS_CONFIG` as described in the agent configuration guide.
 
 A successful result means only that a TCP connection to that IP and port
 succeeded. It does not authenticate or inspect the web interface and does not
@@ -99,8 +171,7 @@ Installation writes only the exact two-check configuration to
 `/etc/vigira-agent/tplink-network-checks.json` and the systemd drop-in
 `/etc/systemd/system/vigira-agent.service.d/90-vigara-tplink-network-checks.conf`,
 both root-owned with mode `0644`. The drop-in sets
-`VIGIRA_NETWORK_CHECKS_CONFIG` and its `VIGIRA_NETWORK_CHECKS_CONFIG` alias to
-that file. It preserves other service configuration and checks, reloads
+`VIGARA_NETWORK_CHECKS_CONFIG` to that file. It preserves other service configuration and checks, reloads
 systemd, and restarts only `vigira-agent.service`. Exact matching files are
 accepted on subsequent runs. The script embeds the reviewed configuration;
 it does not load an arbitrary configuration supplied beside it. The agent's

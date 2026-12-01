@@ -78,7 +78,7 @@ func TestEnvironmentOfflineRevealEditAuditAndSourceFence(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("protected identities require Linux service ownership/modes")
 	}
-	sops := os.Getenv("VIGIRA_SOPS_BINARY")
+	sops := os.Getenv("VIGARA_SOPS_BINARY")
 	if sops == "" {
 		sops, _ = exec.LookPath("sops")
 	}

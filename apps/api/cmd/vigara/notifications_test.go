@@ -123,9 +123,9 @@ func TestAlertLifecycleDeliversThroughConfiguredGotifyWithRetry(t *testing.T) {
 
 func notificationBridgePool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	dsn := os.Getenv("VIGIRA_TEST_DATABASE_URL")
+	dsn := os.Getenv("VIGARA_TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("set VIGIRA_TEST_DATABASE_URL for alert delivery integration")
+		t.Skip("set VIGARA_TEST_DATABASE_URL for alert delivery integration")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()

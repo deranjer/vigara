@@ -21,8 +21,8 @@ import (
 // Opt-in drill owns a uniquely named temporary Compose project and volume.
 // Import must leave its actual container identity/start time/storage unchanged.
 func TestImportRunningProjectDockerDrill(t *testing.T) {
-	if runtime.GOOS == "windows" || os.Getenv("VIGIRA_TEST_IMPORT_DOCKER") != "1" {
-		t.Skip("set VIGIRA_TEST_IMPORT_DOCKER=1 on a Linux Docker test host")
+	if runtime.GOOS == "windows" || os.Getenv("VIGARA_TEST_IMPORT_DOCKER") != "1" {
+		t.Skip("set VIGARA_TEST_IMPORT_DOCKER=1 on a Linux Docker test host")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()

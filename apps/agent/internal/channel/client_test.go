@@ -126,12 +126,12 @@ func TestWebSocketURLAppliesTheServerURLPolicy(t *testing.T) {
 		want  string
 		ok    bool
 	}{
-		{"https://vigira.example", false, "wss://vigira.example/api/agent/channel", true},
-		{"https://vigira.example/base/", false, "wss://vigira.example/base/api/agent/channel", true},
+		{"https://vigara.example", false, "wss://vigara.example/api/agent/channel", true},
+		{"https://vigara.example/base/", false, "wss://vigara.example/base/api/agent/channel", true},
 		{"http://localhost:8080", false, "ws://localhost:8080/api/agent/channel", true},
 		{"http://192.168.1.97:8080", false, "", false},
 		{"http://192.168.1.97:8080", true, "ws://192.168.1.97:8080/api/agent/channel", true},
-		{"http://vigira.example", true, "", false},
+		{"http://vigara.example", true, "", false},
 	} {
 		got, err := WebSocketURL(tc.raw, tc.allow)
 		if (err == nil) != tc.ok || got != tc.want {
@@ -303,7 +303,7 @@ func TestServerWithoutChannelSupportIsReportedAsUnsupported(t *testing.T) {
 }
 
 func TestRefusesPlainHTTPToAPublicHost(t *testing.T) {
-	c := NewClient("http://vigira.example", "credential", "1", true, nil, quiet)
+	c := NewClient("http://vigara.example", "credential", "1", true, nil, quiet)
 	if _, err := c.session(context.Background()); err == nil || !strings.Contains(err.Error(), "HTTPS") {
 		t.Fatalf("session error = %v", err)
 	}

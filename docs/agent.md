@@ -141,7 +141,7 @@ Get-Service VigaraAgent
 & 'C:\Program Files\Vigara\vigara-agent.exe' --config 'C:\ProgramData\Vigara\agent.json' run
 ```
 
-Stop the service before running the agent in the foreground for diagnosis. Running the downloaded binary without `--config` looks for a separate per-user state file under `%APPDATA%\vigira\agent.json`, which can report “not enrolled” even when the service is enrolled. A device listed as enrolled only confirms the server accepted enrollment; it does not confirm local credential persistence or service startup. If enrollment was accepted but no state file was saved, its one-use token cannot be reused: download a fresh bundle.
+Stop the service before running the agent in the foreground for diagnosis. Running the downloaded binary without `--config` looks for a separate per-user state file under `%APPDATA%\vigara\agent.json`, which can report “not enrolled” even when the service is enrolled. A device listed as enrolled only confirms the server accepted enrollment; it does not confirm local credential persistence or service startup. If enrollment was accepted but no state file was saved, its one-use token cannot be reused: download a fresh bundle.
 
 The state directory and file use a protected Windows ACL for the enrolling
 account, local administrators, and LocalSystem, so the service can read the
@@ -171,7 +171,7 @@ Published server images can automatically fetch matching agent assets; see
 [automatic release downloads](deployment/docker.md#automatic-agent-release-downloads).
 The manual procedure below remains supported for offline or private deployments.
 
-Set `VIGIRA_AGENT_RELEASE_DIR` to that directory and `VIGIRA_PUBLIC_URL` to the
+Set `VIGARA_AGENT_RELEASE_DIR` to that directory and `VIGARA_PUBLIC_URL` to the
 reachable HTTPS base URL of this Vigara instance (for example
 `https://vigara.example`). The directory must contain the generated
 `manifest.json` and fixed artifact filenames. The API verifies each SHA-256
@@ -222,11 +222,11 @@ sockets. It probes Docker as that account before reporting success. For stack
 deployment it checks the Compose CLI, creates the selected managed root without
 changing existing files, and runs as root with that root writable in the service
 filesystem restrictions. Encrypted stacks still require an operator-provisioned
-SOPS binary and age identity. `VIGIRA_COMPOSE_TARGETS_FILE` is optional for new
+SOPS binary and age identity. `VIGARA_COMPOSE_TARGETS_FILE` is optional for new
 managed stacks; set it only to approve existing deployment targets.
 
-Windows installs the selected `VIGIRA_DOCKER_ENABLED`, `VIGIRA_DOCKER_HOST`, and
-`VIGIRA_DOCKER_MODE` values in the service environment, preserving unrelated
+Windows installs the selected `VIGARA_DOCKER_ENABLED`, `VIGARA_DOCKER_HOST`, and
+`VIGARA_DOCKER_MODE` values in the service environment, preserving unrelated
 settings, after checking the local endpoint. Both installers preserve existing
 Docker settings when the option is not selected. A failed endpoint check is an
 installation error; correct the local prerequisites and rerun the installer.
@@ -261,7 +261,7 @@ New downloads contain `vigara-agent.exe` (Windows) or `vigara-agent` (Linux). Th
 
 Installers recognize the original `VigiraAgent` / `vigira-agent.service` installations and migrate their saved state without creating a new device. Original files remain available for rollback. Windows migration preserves the service environment and supports the original LocalSystem installation; a custom account or binary path requires manual migration. Linux migration retains the legacy service account so operator-managed backup files and configuration remain accessible.
 
-Use `VIGIRA_*` environment names for all configuration. Existing database names, server storage directories, session cookies, and protocol identifiers remain compatible and are not renamed automatically.
+Before upgrading an agent, rename `VIGIRA_*` variables to `VIGARA_*` in its service environment, including systemd drop-ins and environment files or the Windows service environment. Carry over the existing values.
 
 Windows capacity collection covers mounted local drives. Protected system/recovery volumes do not suppress other measurements. A drive without disk-performance support has no throughput series; actual access failures still identify the affected drive rather than reporting a false zero.
 
@@ -293,7 +293,7 @@ directory when choosing a non-root owner.
 
 Blank preserves the host's setting during reinstall. A fresh installation with
 no owner selected retains root ownership. Enter `root` explicitly to restore
-root ownership. Manual installations use `VIGIRA_COMPOSE_OWNER` on the agent
+root ownership. Manual installations use `VIGARA_COMPOSE_OWNER` on the agent
 service. The account choice is local configuration, not a remotely supplied
 deployment parameter. It does not change the agent's service account, container
 users, or Docker privileges.

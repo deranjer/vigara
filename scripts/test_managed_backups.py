@@ -18,6 +18,6 @@ executable = release_dir / manifest["resticArtifacts"][target]["file"]
 version = subprocess.check_output([str(executable), "version"], text=True)
 assert version.startswith("restic " + manifest["resticVersion"] + " "), version
 env = os.environ.copy()
-env.update({"VIGIRA_RESTIC_DRILL": "1", "VIGIRA_RESTIC_EXECUTABLE": str(executable)})
+env.update({"VIGARA_RESTIC_DRILL": "1", "VIGARA_RESTIC_EXECUTABLE": str(executable)})
 subprocess.run(["go", "test", "./internal/restic", "-run", "TestManagedResticRoundTrip", "-count=1", "-v"], cwd=root, env=env, check=True)
 print("Verified release digests, pinned restic version, backup, browsing, and downloads.")

@@ -40,8 +40,8 @@ func hostAgentBundle(args []string, output, diagnostics io.Writer) error {
 	}
 	defer db.Close()
 	handler := agent.NewHandler(db.Pool, nil)
-	handler.ConfigureDownloads("", os.Getenv("VIGIRA_AGENT_RELEASE_DIR"))
-	if err := handler.ConfigureReleaseSync(os.Getenv("VIGIRA_AGENT_RELEASE_CACHE"), os.Getenv("VIGIRA_AGENT_RELEASE_TAG"), revision); err != nil {
+	handler.ConfigureDownloads("", os.Getenv("VIGARA_AGENT_RELEASE_DIR"))
+	if err := handler.ConfigureReleaseSync(os.Getenv("VIGARA_AGENT_RELEASE_CACHE"), os.Getenv("VIGARA_AGENT_RELEASE_TAG"), revision); err != nil {
 		return err
 	}
 	return handler.WriteHostAgentBundle(ctx, output, options)

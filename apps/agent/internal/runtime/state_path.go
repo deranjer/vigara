@@ -1,16 +1,16 @@
-package main
+package runtime
 
 import (
 	"os"
 	"path/filepath"
-	"runtime"
+	goruntime "runtime"
 )
 
-// Keep old credentials readable until the installer migrates them. Prefer
-// service-wide state on Windows so a manual run uses the installed identity.
-func defaultStatePath(userConfigDir string) string {
+// DefaultStatePath prefers the installed identity on Windows and keeps legacy
+// credentials readable until the installer migrates them.
+func DefaultStatePath(userConfigDir string) string {
 	var candidates []string
-	if runtime.GOOS == "windows" && os.Getenv("ProgramData") != "" {
+	if goruntime.GOOS == "windows" && os.Getenv("ProgramData") != "" {
 		candidates = append(candidates,
 			filepath.Join(os.Getenv("ProgramData"), "Vigara", "agent.json"),
 			filepath.Join(os.Getenv("ProgramData"), "Vigira", "agent.json"))

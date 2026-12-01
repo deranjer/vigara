@@ -15,9 +15,9 @@ import (
 // This opt-in integration test creates isolated schemas in a local test/dev/
 // bench database. It never runs against a network or production database.
 func TestObservedVolumePostgresWindowsAndFailureStates(t *testing.T) {
-	dsn := os.Getenv("VIGIRA_METRICS_BENCH_TEST_DSN")
+	dsn := os.Getenv("VIGARA_METRICS_BENCH_TEST_DSN")
 	if dsn == "" {
-		t.Skip("set VIGIRA_METRICS_BENCH_TEST_DSN to a local test/dev/bench PostgreSQL database")
+		t.Skip("set VIGARA_METRICS_BENCH_TEST_DSN to a local test/dev/bench PostgreSQL database")
 	}
 	cfg, err := pgx.ParseConfig(dsn)
 	if err != nil {
@@ -37,7 +37,7 @@ func TestObservedVolumePostgresWindowsAndFailureStates(t *testing.T) {
 	if _, err := rand.Read(bytes[:]); err != nil {
 		t.Fatal(err)
 	}
-	schema := "vigira_observed_volume_" + hex.EncodeToString(bytes[:])
+	schema := "vigara_observed_volume_" + hex.EncodeToString(bytes[:])
 	if _, err := admin.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
 		t.Fatal(err)
 	}

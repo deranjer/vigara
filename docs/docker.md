@@ -2,8 +2,8 @@
 
 For the optional administrator file browser and text editor for bind mounts and local volumes, see [Browse and edit mounted files](docker-files.md).
 
-The Docker collector is disabled unless `VIGIRA_DOCKER_ENABLED=true` is set on
-the agent. When enabled, set `VIGIRA_DOCKER_HOST` to an explicit endpoint such
+The Docker collector is disabled unless `VIGARA_DOCKER_ENABLED=true` is set on
+the agent. When enabled, set `VIGARA_DOCKER_HOST` to an explicit endpoint such
 as `unix:///var/run/docker.sock` or `http://127.0.0.1:2375`. HTTP endpoints are
 restricted to loopback IP addresses. There is no default socket discovery,
 remote host, credential, or automatic permission grant. Invalid enabled
@@ -27,7 +27,7 @@ credentials. These capability names describe telemetry collected by the local
 opt-in path; the agent does not advertise Docker as a remotely executable job
 capability. For an embedding that invokes the `modules.Module` adapter, an
 explicit `docker.read` job grant is required. In automatic collection, the
-local `VIGIRA_DOCKER_ENABLED=true` setting is the operator's opt-in grant. The
+local `VIGARA_DOCKER_ENABLED=true` setting is the operator's opt-in grant. The
 Engine API v1.44 `one-shot=true` stats mode is used to avoid
 waiting for two internal samples; the collector retains its own prior sample
 and emits CPU percentage and network byte-per-second rates only after a valid,
@@ -59,16 +59,16 @@ The implementation follows Docker's [Engine API reference](https://docs.docker.c
 
 ## Management tiers
 
-Collection stays read-only. Management features use separate tiers that the host's own operator enables locally, in addition to `VIGIRA_DOCKER_ENABLED=true`:
+Collection stays read-only. Management features use separate tiers that the host's own operator enables locally, in addition to `VIGARA_DOCKER_ENABLED=true`:
 
-| `VIGIRA_DOCKER_MODE` | Capabilities offered | Allows |
+| `VIGARA_DOCKER_MODE` | Capabilities offered | Allows |
 |---|---|---|
 | unset or `read` | none | Today's collection, plus read-only views |
 | `manage` | `docker.manage` | Lifecycle actions, image pulls, and network and volume maintenance |
 | `exec` | `docker.manage`, `docker.exec` | Everything in `manage`, plus terminals inside containers |
 | `deploy` | all three | Everything in `exec`, plus Compose stack deployment |
 
-A tier takes effect only when both sides agree. The agent offers it because its operator set `VIGIRA_DOCKER_MODE`; the server accepts it because the device's enrollment scope includes the matching capability. Choose the scope in the **Add device** dialog ("Container management allowed for this device") or list the capabilities when creating an enrollment token. A report that exceeds the enrollment scope is rejected by the server. In that case the agent logs a warning, stops offering the tiers, and keeps monitoring; re-enroll with the needed access to enable them. An unrecognized `VIGIRA_DOCKER_MODE` offers nothing.
+A tier takes effect only when both sides agree. The agent offers it because its operator set `VIGARA_DOCKER_MODE`; the server accepts it because the device's enrollment scope includes the matching capability. Choose the scope in the **Add device** dialog ("Container management allowed for this device") or list the capabilities when creating an enrollment token. A report that exceeds the enrollment scope is rejected by the server. In that case the agent logs a warning, stops offering the tiers, and keeps monitoring; re-enroll with the needed access to enable them. An unrecognized `VIGARA_DOCKER_MODE` offers nothing.
 
 These tiers gate the features described in the [container management plan](containers-management.md). Management features are not available yet; the tiers and the live channel are the foundation they build on. Because Docker socket access is effectively root on the host, grant the highest tier only where you need it.
 
@@ -83,13 +83,13 @@ With Docker collection enabled, the agent also answers read-only requests from t
 | `docker.logs` | A stream of log lines (stdout and stderr), following if asked, from the last 100 to 5000 lines |
 | `docker.stats` | A stream of CPU, memory, network, disk, and process readings, about one per second |
 
-A host that has not set `VIGIRA_DOCKER_ENABLED=true` does not register these methods, and the Containers page reports that Docker is not enabled there. Container references are validated as plain Docker names or IDs before any request is made, responses are size-limited, and log lines over 16 KiB are cut and marked.
+A host that has not set `VIGARA_DOCKER_ENABLED=true` does not register these methods, and the Containers page reports that Docker is not enabled there. Container references are validated as plain Docker names or IDs before any request is made, responses are size-limited, and log lines over 16 KiB are cut and marked.
 
 Environment variable **values** are not sent unless an administrator asks to reveal them; that request is recorded in the [audit log](users-and-roles.md#audit-log) as `container.env.reveal`. Command arguments, labels, and mounts are shown, so avoid putting secrets there.
 
 ## Changing containers
 
-Hosts at the `manage` tier or above also answer methods that change containers. They are registered only when `VIGIRA_DOCKER_MODE` is `manage`, `exec`, or `deploy`, and the channel refuses them below that tier, so a read-only host can never run them.
+Hosts at the `manage` tier or above also answer methods that change containers. They are registered only when `VIGARA_DOCKER_MODE` is `manage`, `exec`, or `deploy`, and the channel refuses them below that tier, so a read-only host can never run them.
 
 | Method | What it does |
 |---|---|
@@ -104,7 +104,7 @@ The replacement keeps the original's image reference, environment, command, labe
 
 ## Terminals
 
-A host at the `exec` tier (`VIGIRA_DOCKER_MODE=exec` or `deploy`, with the matching enrollment scope) can open an interactive shell inside a running container from the Containers page. The agent creates a Docker exec with a terminal attached, upgrades the connection to a raw two-way stream, and runs only the chosen shell: `sh`, `bash`, or an automatic choice that prefers bash and falls back to sh. Optionally the shell runs as another user, given as a name or number with an optional group; anything else is rejected before Docker is contacted. A container with no shell reports Docker's own explanation.
+A host at the `exec` tier (`VIGARA_DOCKER_MODE=exec` or `deploy`, with the matching enrollment scope) can open an interactive shell inside a running container from the Containers page. The agent creates a Docker exec with a terminal attached, upgrades the connection to a raw two-way stream, and runs only the chosen shell: `sh`, `bash`, or an automatic choice that prefers bash and falls back to sh. Optionally the shell runs as another user, given as a name or number with an optional group; anything else is rejected before Docker is contacted. A container with no shell reports Docker's own explanation.
 
 Treat a terminal as full control of the container, and often as root inside it. That is why it is a separate tier from managing containers, and why only operators and administrators can use it.
 

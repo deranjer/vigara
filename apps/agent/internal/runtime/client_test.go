@@ -163,12 +163,12 @@ func TestRejectedTelemetryDoesNotBlockNormalPoll(t *testing.T) {
 }
 
 func TestServerURLRequiresHTTPSOutsideLoopback(t *testing.T) {
-	for _, raw := range []string{"http://vigira.example", "https://user:pass@vigira.example", "https://vigira.example/path?token=x"} {
+	for _, raw := range []string{"http://vigara.example", "https://user:pass@vigara.example", "https://vigara.example/path?token=x"} {
 		if err := validateServerURL(raw, false); err == nil {
 			t.Errorf("accepted unsafe server URL %q", raw)
 		}
 	}
-	for _, raw := range []string{"https://vigira.example", "http://127.0.0.1:8080", "http://localhost:8080"} {
+	for _, raw := range []string{"https://vigara.example", "http://127.0.0.1:8080", "http://localhost:8080"} {
 		if err := validateServerURL(raw, false); err != nil {
 			t.Errorf("rejected valid server URL %q: %v", raw, err)
 		}
@@ -184,7 +184,7 @@ func TestPrivateHTTPRequiresExplicitOptIn(t *testing.T) {
 			t.Errorf("rejected private HTTP URL %q with opt-in: %v", raw, err)
 		}
 	}
-	for _, raw := range []string{"http://vigira.example", "http://8.8.8.8:8080"} {
+	for _, raw := range []string{"http://vigara.example", "http://8.8.8.8:8080"} {
 		if err := validateServerURL(raw, true); err == nil {
 			t.Errorf("opt-in allowed plain HTTP to public host %q", raw)
 		}
@@ -285,8 +285,8 @@ func TestDockerTierCapabilitiesRequireLocalOptIn(t *testing.T) {
 		{"true", "deploy", []string{"docker.manage", "docker.exec", "docker.deploy"}},
 		{"true", "bogus", nil},
 	} {
-		t.Setenv("VIGIRA_DOCKER_ENABLED", tc.enabled)
-		t.Setenv("VIGIRA_DOCKER_MODE", tc.mode)
+		t.Setenv("VIGARA_DOCKER_ENABLED", tc.enabled)
+		t.Setenv("VIGARA_DOCKER_MODE", tc.mode)
 		got := c.capabilities()
 		if strings.Join(got, ",") != strings.Join(tc.want, ",") {
 			t.Errorf("enabled=%q mode=%q capabilities = %v, want %v", tc.enabled, tc.mode, got, tc.want)
@@ -295,8 +295,8 @@ func TestDockerTierCapabilitiesRequireLocalOptIn(t *testing.T) {
 }
 
 func TestDockerTiersAreDroppedWhenTheServerRejectsThemAsOutOfScope(t *testing.T) {
-	t.Setenv("VIGIRA_DOCKER_ENABLED", "true")
-	t.Setenv("VIGIRA_DOCKER_MODE", "manage")
+	t.Setenv("VIGARA_DOCKER_ENABLED", "true")
+	t.Setenv("VIGARA_DOCKER_MODE", "manage")
 	var polls [][]string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

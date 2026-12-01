@@ -8,7 +8,7 @@ func TestValidate(t *testing.T) {
 		allow bool
 		ok    bool
 	}{
-		{"https://vigira.example", false, true},
+		{"https://vigara.example", false, true},
 		{"https://203.0.113.5:8443", false, true},
 		{"http://localhost:8080", false, true},
 		{"http://127.0.0.1:8080", false, true},
@@ -25,12 +25,12 @@ func TestValidate(t *testing.T) {
 		{"http://nas:8080", true, true},
 		{"http://nas.local:8080", true, true},
 		{"http://box.tail1234.ts.net:8080", true, true},
-		{"http://vigira.example", true, false},
+		{"http://vigara.example", true, false},
 		{"http://8.8.8.8", true, false},
 		{"http://[2001:db8::1]", true, false},
-		{"https://user:pass@vigira.example", true, false},
-		{"https://vigira.example/vigira", true, true},
-		{"https://vigira.example/?x=1", true, false},
+		{"https://user:pass@vigara.example", true, false},
+		{"https://vigara.example/vigara", true, true},
+		{"https://vigara.example/?x=1", true, false},
 		{"ftp://192.168.1.2", true, false},
 	} {
 		if err := Validate(tc.raw, tc.allow); (err == nil) != tc.ok {

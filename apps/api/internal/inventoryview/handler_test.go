@@ -374,9 +374,9 @@ func TestHistoryAfterRetentionCombinesRecentRawAndMultipleRollupBuckets(t *testi
 
 func inventoryTestPool(t *testing.T, extraMigrations ...string) *pgxpool.Pool {
 	t.Helper()
-	databaseURL := os.Getenv("VIGIRA_TEST_DATABASE_URL")
+	databaseURL := os.Getenv("VIGARA_TEST_DATABASE_URL")
 	if databaseURL == "" {
-		t.Skip("set VIGIRA_TEST_DATABASE_URL to run PostgreSQL integration tests")
+		t.Skip("set VIGARA_TEST_DATABASE_URL to run PostgreSQL integration tests")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -403,7 +403,7 @@ func inventoryTestPool(t *testing.T, extraMigrations ...string) *pgxpool.Pool {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	migrations := []string{"000001_initial_schema.up.sql", "000003_telemetry_series_freshness.up.sql", "000004_telemetry_delivery.up.sql", "000009_telemetry_rollup_flag.up.sql", "000016_synology_polling.up.sql", "000017_synology_snmp_version.up.sql", "000018_synology_tracked_metrics.up.sql"}
+	migrations := []string{"000001_initial_schema.up.sql", "000003_telemetry_series_freshness.up.sql", "000004_telemetry_delivery.up.sql", "000009_telemetry_rollup_flag.up.sql", "000016_synology_polling.up.sql", "000017_synology_snmp_version.up.sql", "000018_synology_tracked_metrics.up.sql", "000019_network_monitoring.up.sql", "000020_tplink_credentials.up.sql", "000021_tplink_polling.up.sql"}
 	for _, name := range append(migrations, extraMigrations...) {
 		migration, readErr := os.ReadFile(filepath.Join("..", "..", "migrations", name))
 		if readErr != nil {

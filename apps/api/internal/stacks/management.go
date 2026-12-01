@@ -68,7 +68,7 @@ func (a *API) repository(ctx context.Context) (*stackgit.Repository, error) {
 }
 
 func (a *API) repositoryFromSettings(s gitSettings) *stackgit.Repository {
-	dir := os.Getenv("VIGIRA_STACK_GIT_DIR")
+	dir := os.Getenv("VIGARA_STACK_GIT_DIR")
 	if a.Repository != nil {
 		dir = a.Repository.Directory
 	}
@@ -196,7 +196,7 @@ func (a *API) editSettings(w http.ResponseWriter, r *http.Request, save bool) {
 		fail(w, e)
 		return
 	}
-	dir := os.Getenv("VIGIRA_STACK_GIT_DIR")
+	dir := os.Getenv("VIGARA_STACK_GIT_DIR")
 	if repo != nil {
 		dir = repo.Directory
 	}

@@ -2,7 +2,7 @@
 
 ## Import from the web UI
 
-After connecting a repository and existing branch in **Compose stacks → Git settings**, choose **Import existing**. The empty stack list also offers this action after Git setup. Select an enrolled Linux device running the current agent with Docker deployment enabled. Discovery is confined to its configured `VIGIRA_COMPOSE_MANAGED_ROOT`; the installer uses the shared Compose directory containing the Vigara and Caddy subfolders.
+After connecting a repository and existing branch in **Compose stacks → Git settings**, choose **Import existing**. The empty stack list also offers this action after Git setup. Select an enrolled Linux device running the current agent with Docker deployment enabled. Discovery is confined to its configured `VIGARA_COMPOSE_MANAGED_ROOT`; the installer uses the shared Compose directory containing the Vigara and Caddy subfolders.
 
 Review each project's original folder, Docker project name, Compose files, and observed storage paths. Review Compose text for inline secrets; environment file contents are deliberately omitted. Download the recovery key and store it securely outside the server, then confirm the review and choose **Import and save to Git**. Repeat for Vigara and Caddy. Import encrypts local dotenv and required service `env_file` inputs, records the existing target, and directly pushes reviewed source files and ciphertext to Git. It does not run Compose, restart containers, or rewrite the original project files. A failed push leaves a registered encrypted draft; open it and retry Save after fixing Git access.
 
@@ -16,7 +16,7 @@ An imported stack displays **Imported** until Vigara records an explicit deploym
 
 ## Command-line discovery and preparation API
 
-`vigira-agent compose-discover --root <directory>` creates a read-only preview of Compose applications already present on the agent host. Configure `VIGIRA_DOCKER_HOST` to a local Docker Engine endpoint (`unix://` or loopback TCP), then run the command on the machine that owns the Compose files. It uses Docker Engine `GET` requests only. It does not invoke Compose, start or stop containers, write files, or contact the Vigara server.
+`vigara-agent compose-discover --root <directory>` creates a read-only preview of Compose applications already present on the agent host. Configure `VIGARA_DOCKER_HOST` to a local Docker Engine endpoint (`unix://` or loopback TCP), then run the command on the machine that owns the Compose files. It uses Docker Engine `GET` requests only. It does not invoke Compose, start or stop containers, write files, or contact the Vigara server.
 
 The preview scans standard Compose filenames and supported override filenames, then matches an application's exact `working_dir` and ordered `config_files` to Docker's Compose project/service labels. It preserves the runtime project name and working directory. The runtime inventory includes all Compose-labeled containers, including stopped containers, and reports IDs, start times, state, and storage bindings. It deliberately omits container environment, arbitrary labels, and raw inspect responses. A complete inventory is required to claim a match; mixed or unsupported states remain `runtime_unknown`. Unmatched runtime projects are reported as orphans.
 

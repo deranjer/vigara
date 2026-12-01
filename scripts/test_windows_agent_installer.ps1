@@ -34,7 +34,7 @@ if ($Scenario -ne 'managed') { [IO.File]::WriteAllText((Join-Path $bundle 'vigar
 if ($Scenario -eq 'managed') {
   Push-Location $repo
   try {
-    & go build -o (Join-Path $bundle 'vigara-agent.exe') ./apps/agent/cmd/vigira-agent
+    & go build -o (Join-Path $bundle 'vigara-agent.exe') ./apps/agent/cmd/vigara-agent
     if ($LASTEXITCODE -ne 0) { throw 'Could not build the managed installer fixture agent' }
   } finally { Pop-Location }
   [IO.File]::WriteAllText((Join-Path $bundle 'restic.exe'),'synthetic restic, never run')
@@ -73,7 +73,7 @@ function Get-CimInstance {
   }
   return [pscustomobject]@{PathName=('"'+(Join-Path $env:ProgramFiles 'Vigira\vigira-agent.exe')+'" --config "'+(Join-Path $legacyDir 'agent.json')+'" run');StartName='LocalSystem'}
 }
-function Get-ItemProperty { param($LiteralPath) return [pscustomobject]@{Environment=@('VIGIRA_DOCKER_ENABLED=false')} }
+function Get-ItemProperty { param($LiteralPath) return [pscustomobject]@{Environment=@('VIGARA_DOCKER_ENABLED=false')} }
 function New-ItemProperty { param($LiteralPath,$Name,$PropertyType,$Value,[switch]$Force) $global:MigratedEnvironment=$Value }
 function Stop-Service { param($Name) if ($Name -eq 'VigiraAgent') {$global:OldService.Status='Stopped'} else {$global:NewService.Status='Stopped'} }
 function Start-Service {
@@ -143,7 +143,7 @@ if ($Scenario.StartsWith('reset')) {
   } elseif ($backups.Count -ne 0) { throw 'Declined/invalid reset changed state' }
   if ($Scenario -ne 'reset-service-failure' -and $global:NewService.Status -ne 'Running') { throw 'Service not running after reset/rollback' }
   if ($Scenario -eq 'reset-legacy' -and [IO.File]::ReadAllText((Join-Path $legacyDir 'agent.json')) -ne $saved) { throw 'Legacy enrollment changed' }
-  if ($Scenario -eq 'reset-docker' -and $global:MigratedEnvironment -notcontains 'VIGIRA_DOCKER_MODE=manage') { throw 'RESET lost the selected Docker configuration' }
+  if ($Scenario -eq 'reset-docker' -and $global:MigratedEnvironment -notcontains 'VIGARA_DOCKER_MODE=manage') { throw 'RESET lost the selected Docker configuration' }
   Write-Host ('PASS: ' + $Scenario + ' installer reset behavior')
   exit 0
 }
@@ -153,10 +153,10 @@ if ($Scenario -in @('failure','wrong-agent')) {
 } else {
   if (-not $global:NewService -or $global:NewService.Status -ne 'Running') {throw 'Canonical service was not started'}
   if ($global:OldService -and $global:OldService.StartType -ne 'Disabled') {throw 'Legacy service still enabled'}
-  if ($Scenario -eq 'legacy' -and $global:MigratedEnvironment[0] -ne 'VIGIRA_DOCKER_ENABLED=false') {throw 'Service environment was not migrated'}
+  if ($Scenario -eq 'legacy' -and $global:MigratedEnvironment[0] -ne 'VIGARA_DOCKER_ENABLED=false') {throw 'Service environment was not migrated'}
 }
 if ($Scenario -eq 'docker') {
-  if ($global:MigratedEnvironment -notcontains 'VIGIRA_DOCKER_ENABLED=true' -or $global:MigratedEnvironment -notcontains 'VIGIRA_DOCKER_MODE=manage' -or $global:MigratedEnvironment -notcontains 'VIGIRA_DOCKER_HOST=http://127.0.0.1:2375') { throw 'Docker settings were not installed on the service' }
+  if ($global:MigratedEnvironment -notcontains 'VIGARA_DOCKER_ENABLED=true' -or $global:MigratedEnvironment -notcontains 'VIGARA_DOCKER_MODE=manage' -or $global:MigratedEnvironment -notcontains 'VIGARA_DOCKER_HOST=http://127.0.0.1:2375') { throw 'Docker settings were not installed on the service' }
 }
 if ($Scenario -eq 'managed') {
   $state=Get-Content -Raw -LiteralPath (Join-Path $currentDir 'agent.json') | ConvertFrom-Json
