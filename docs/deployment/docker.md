@@ -1,6 +1,6 @@
 # Docker deployment
 
-The container runs the Vigira API and serves the web UI embedded in the same process. PostgreSQL is a separate service. On startup, the server applies pending migrations embedded in its binary before accepting requests. No migration container or mounted SQL files are required.
+The container runs the Vigara API and serves the web UI embedded in the same process. PostgreSQL is a separate service. On startup, the server applies pending migrations embedded in its binary before accepting requests. No migration container or mounted SQL files are required.
 
 The bundled schema is consolidated into `000001_initial_schema` for a fresh installation, including native GitHub App authentication. Existing databases from the previous migration history must be recreated for this release; this is not an in-place upgrade. The server records schema version 1 in `schema_migrations` and serializes simultaneous initialization attempts with a database lock. If a migration fails or the database is marked dirty, startup stops without resetting that state. Inspect and repair the failure before restarting; do not force the version forward without checking the database. The configured database user needs permission to apply the schema changes, including creating the `pgcrypto` extension on a fresh database.
 
@@ -313,7 +313,9 @@ and container environment keys together. Use the updated `compose.sh` helper if
 your installation has one. Run
 `docker compose --env-file YOUR_ENV_FILE -f YOUR_COMPOSE_FILE config --quiet`
 before recreating the app and review the configured image, port, and network.
-Keep the same database, volumes, and filesystem paths.
+For an existing PostgreSQL volume, keep its current database name, username,
+and password in the deployment configuration. Keep the same storage volumes
+and mount paths.
 
 ## Image releases
 
@@ -467,13 +469,13 @@ Agent bundle downloads require release files and a public HTTPS URL. Build the b
 python scripts/package_agent_releases.py 0.1.0 deploy/agent-releases
 ```
 
-Set `VIGARA_AGENT_RELEASE_HOST_DIR=./agent-releases` and `VIGARA_PUBLIC_URL=https://vigira.example` in `deploy/.env.staging`. Ensure the directory and files are readable by the container's UID 10001, usually with directory mode 755 and file mode 644. For a home network without HTTPS, you can instead set `VIGARA_PUBLIC_URL=http://192.168.1.50:8080` and `VIGARA_ALLOW_INSECURE_AGENT_HTTP=true`; add other addresses such as a Tailscale one with `VIGARA_PUBLIC_URLS`. This is limited to private-network addresses and leaves agent traffic unencrypted; read [Server addresses and plain HTTP](../agent.md#server-addresses-and-plain-http) first. Start or update the app with the optional override file:
+Set `VIGARA_AGENT_RELEASE_HOST_DIR=./agent-releases` and `VIGARA_PUBLIC_URL=https://vigara.example` in `deploy/.env.staging`. Ensure the directory and files are readable by the container's UID 10001, usually with directory mode 755 and file mode 644. For a home network without HTTPS, you can instead set `VIGARA_PUBLIC_URL=http://192.168.1.50:8080` and `VIGARA_ALLOW_INSECURE_AGENT_HTTP=true`; add other addresses such as a Tailscale one with `VIGARA_PUBLIC_URLS`. This is limited to private-network addresses and leaves agent traffic unencrypted; read [Server addresses and plain HTTP](../agent.md#server-addresses-and-plain-http) first. Start or update the app with the optional override file:
 
 ```sh
 docker compose --env-file deploy/.env.staging -f deploy/compose.staging.yml -f deploy/compose.staging.downloads.example.yml up -d app
 ```
 
-The bundle directory is mounted read-only at `/opt/vigira/releases`. Omit the override file and leave the URL and host directory unset to keep downloads disabled. See [agent bundle setup](../agent.md#downloading-configured-client-bundles).
+The bundle directory is mounted read-only at `/opt/vigara/releases`. Omit the override file and leave the URL and host directory unset to keep downloads disabled. See [agent bundle setup](../agent.md#downloading-configured-client-bundles).
 
 Check service state and the health endpoint with:
 

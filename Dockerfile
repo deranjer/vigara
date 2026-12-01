@@ -12,9 +12,9 @@ WORKDIR /src
 RUN corepack enable && corepack prepare pnpm@11.5.2 --activate
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json ./
 COPY apps/web/package.json ./apps/web/package.json
-RUN pnpm install --frozen-lockfile --filter @vigira/web
+RUN pnpm install --frozen-lockfile --filter @vigara/web
 COPY apps/web ./apps/web
-RUN pnpm --filter @vigira/web build
+RUN pnpm --filter @vigara/web build
 
 FROM go-deps AS assemble
 ARG TARGETOS
@@ -25,7 +25,7 @@ COPY apps/api ./apps/api
 COPY internal ./internal
 COPY schemas ./schemas
 COPY --from=web-build /src/apps/api/web ./apps/api/web
-RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w -X main.version=${VIGARA_VERSION} -X main.revision=${VIGARA_REVISION}" -o /out/vigara ./apps/api/cmd/vigira
+RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w -X main.version=${VIGARA_VERSION} -X main.revision=${VIGARA_REVISION}" -o /out/vigara ./apps/api/cmd/vigara
 
 FROM go-deps AS restic-build
 ARG TARGETOS
@@ -37,7 +37,7 @@ RUN printf 'module vigara-restic-release\n\ngo 1.25.8\n\nrequire github.com/rest
 
 FROM alpine:3.22 AS runtime
 RUN apk add --no-cache git openssh-client ca-certificates sops \
-    && addgroup -S -g 10001 vigira && adduser -S -D -H -u 10001 -G vigira vigira \
+    && addgroup -S -g 10001 vigara && adduser -S -D -H -u 10001 -G vigara vigara \
     && mkdir -p /var/lib/vigira/android-backups /var/lib/vigira/stacks.git /var/lib/vigira/agent-releases \
     && chown -R 10001:10001 /var/lib/vigira
 COPY --from=assemble --chown=10001:10001 /out/vigara /usr/local/bin/vigara

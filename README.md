@@ -47,7 +47,7 @@ Container builds publish to `ghcr.io/deranjer/vigara`: `main` updates the `stagi
 
 The initial deployment uses one Go process, embedded web assets, PostgreSQL, and local account authentication. Windows and Linux agents enroll through one-use capability-scoped tokens, poll over HTTPS, and can be revoked by an administrator. See [docs/agent.md](docs/agent.md) for Linux systemd and Windows service setup.
 
-For standalone recovery of Vigira's database, server configuration, agent credentials, and Restic file snapshots, see the [recovery runbook](docs/recovery.md).
+For standalone recovery of Vigara's database, server configuration, agent credentials, and Restic file snapshots, see the [recovery runbook](docs/recovery.md).
 
 For bundled Restic, automatic device backup setup, editable paths, and web snapshot browsing/downloads, see [managed device backups](docs/managed-backups.md).
 

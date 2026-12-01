@@ -61,9 +61,9 @@ Use a dedicated repository with an existing branch and at least one initial comm
 VIGARA_STACK_GIT_URL=ssh://git@example.com/home/compose-stacks.git
 VIGARA_STACK_GIT_BRANCH=main
 VIGARA_STACK_GIT_DIR=/var/lib/vigira/stacks.git
-VIGARA_STACK_TARGETS_FILE=/etc/vigira/stack-targets.json
+VIGARA_STACK_TARGETS_FILE=/etc/vigara/stack-targets.json
 VIGARA_SOPS_BINARY=/usr/bin/sops
-VIGARA_COMPOSE_EDITOR_AGE_IDENTITY=/etc/vigira/keys/editor/editor.txt
+VIGARA_COMPOSE_EDITOR_AGE_IDENTITY=/etc/vigara/keys/editor/editor.txt
 ```
 
 Git authenticates as the Vigara service account, using its normal SSH configuration or Git credential helper. Credentials and private keys are configured outside the browser. Configure known_hosts in advance; interactive prompts are disabled. Grant write access to the selected branch, without force-push or delete rights. A branch requiring pull requests cannot use this direct-save workflow.
@@ -100,9 +100,9 @@ The first runner supports Linux. The agent needs the Docker CLI and a modern Com
 VIGARA_DOCKER_ENABLED=true
 VIGARA_DOCKER_MODE=deploy
 VIGARA_DOCKER_HOST=unix:///var/run/docker.sock
-VIGARA_COMPOSE_TARGETS_FILE=/etc/vigira/compose-targets.json
+VIGARA_COMPOSE_TARGETS_FILE=/etc/vigara/compose-targets.json
 VIGARA_SOPS_BINARY=/usr/bin/sops
-VIGARA_COMPOSE_AGE_IDENTITY=/etc/vigira/keys/target-age.txt
+VIGARA_COMPOSE_AGE_IDENTITY=/etc/vigara/keys/target-age.txt
 ```
 
 Example device target file:

@@ -1,4 +1,4 @@
-// Package serverurl holds the transport policy shared by the Vigira server and
+// Package serverurl holds the transport policy shared by the Vigara server and
 // agent: which server URLs an agent may use, and when plain HTTP is acceptable.
 package serverurl
 

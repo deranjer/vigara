@@ -1,4 +1,4 @@
-// Command vigira-metrics-bench reports read-only PostgreSQL observations or
+// Command vigara-metrics-bench reports read-only PostgreSQL observations or
 // measures the current telemetry store against a short synthetic workload.
 package main
 
@@ -92,7 +92,7 @@ type scenario struct {
 	Plans                            []plan `json:"plans,omitempty"`
 }
 
-var schemaNamePattern = regexp.MustCompile(`^vigira_metrics_bench_[a-f0-9]{16}$`)
+var schemaNamePattern = regexp.MustCompile(`^vigara_metrics_bench_[a-f0-9]{16}$`)
 var databaseMarkerPattern = regexp.MustCompile(`(^|[_-])(test|dev|bench)([_-]|$)`)
 
 func main() {
@@ -136,7 +136,7 @@ func main() {
 		fail(err)
 	}
 }
-func fail(err error) { fmt.Fprintln(os.Stderr, "vigira-metrics-bench:", err); os.Exit(2) }
+func fail(err error) { fmt.Fprintln(os.Stderr, "vigara-metrics-bench:", err); os.Exit(2) }
 
 func openPool(ctx context.Context, dsn, searchPath string) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(dsn)
@@ -525,7 +525,7 @@ func runCase(ctx context.Context, admin *pgxpool.Pool, dsn string, timeout time.
 		return scenario{}, err
 	}
 	token := hex.EncodeToString(bytes[:])
-	schema := "vigira_metrics_bench_" + token
+	schema := "vigara_metrics_bench_" + token
 	if !schemaNamePattern.MatchString(schema) {
 		return scenario{}, errors.New("invalid internal schema identifier")
 	}
@@ -533,12 +533,12 @@ func runCase(ctx context.Context, admin *pgxpool.Pool, dsn string, timeout time.
 	if err != nil {
 		return scenario{}, err
 	}
-	if _, err = conn.Exec(ctx, `SELECT pg_advisory_lock(hashtextextended('vigira-metrics-bench-schema',0))`); err != nil {
+	if _, err = conn.Exec(ctx, `SELECT pg_advisory_lock(hashtextextended('vigara-metrics-bench-schema',0))`); err != nil {
 		conn.Release()
 		return scenario{}, err
 	}
 	if _, err = conn.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
-		_, _ = conn.Exec(ctx, `SELECT pg_advisory_unlock(hashtextextended('vigira-metrics-bench-schema',0))`)
+		_, _ = conn.Exec(ctx, `SELECT pg_advisory_unlock(hashtextextended('vigara-metrics-bench-schema',0))`)
 		conn.Release()
 		return scenario{}, err
 	}
@@ -546,7 +546,7 @@ func runCase(ctx context.Context, admin *pgxpool.Pool, dsn string, timeout time.
 	if err == nil {
 		_, err = conn.Exec(ctx, "INSERT INTO "+schema+`.bench_owner VALUES($1)`, token)
 	}
-	_, unlockErr := conn.Exec(ctx, `SELECT pg_advisory_unlock(hashtextextended('vigira-metrics-bench-schema',0))`)
+	_, unlockErr := conn.Exec(ctx, `SELECT pg_advisory_unlock(hashtextextended('vigara-metrics-bench-schema',0))`)
 	conn.Release()
 	if err != nil {
 		return scenario{}, err

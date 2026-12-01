@@ -20,7 +20,7 @@ class DeploymentEnvironmentTests(unittest.TestCase):
             directory = Path(directory)
             for source in (ROOT / "deploy").glob("compose*.yml"):
                 shutil.copy(source, directory / source.name)
-            fixture = "POSTGRES_USER=vigira\nPOSTGRES_DB=vigira\nPOSTGRES_PASSWORD=test-only\n"
+            fixture = "POSTGRES_USER=vigara\nPOSTGRES_DB=vigara\nPOSTGRES_PASSWORD=test-only\n"
             (directory / ".env.staging").write_text(fixture)
             (directory / "config.env").write_text(
                 fixture + "".join(f"{key}={value}\n" for key, value in settings.items())
@@ -45,7 +45,7 @@ class DeploymentEnvironmentTests(unittest.TestCase):
         self.assertEqual(app["image"], "ghcr.io/deranjer/vigara:staging")
         self.assertEqual(app["ports"][0]["published"], "8080")
         self.assertEqual(app["environment"]["VIGARA_ADDR"], ":8080")
-        self.assertIn("@db:5432/vigira", app["environment"]["VIGARA_DATABASE_URL"])
+        self.assertIn("@db:5432/vigara", app["environment"]["VIGARA_DATABASE_URL"])
 
     def test_canonical_inputs(self):
         for prefixes in (("VIGARA_",),):
@@ -62,7 +62,7 @@ class DeploymentEnvironmentTests(unittest.TestCase):
                 self.assertEqual(app["image"], "example/app:test0")
                 self.assertEqual(app["ports"][0]["published"], "18080")
                 self.assertEqual(app["environment"]["VIGARA_PUBLIC_URL"], "https://vigara0.example.com")
-                self.assertEqual(app["environment"]["VIGARA_AGENT_RELEASE_DIR"], "/opt/vigira/releases")
+                self.assertEqual(app["environment"]["VIGARA_AGENT_RELEASE_DIR"], "/opt/vigara/releases")
                 self.assertTrue(app["volumes"][-1]["source"].endswith("releases0"))
                 config = self.render(settings, caddy=True)
                 app = config["services"]["app"]

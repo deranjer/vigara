@@ -158,7 +158,7 @@ func extractStatePath(args []string) (string, []string) {
 	path := os.Getenv("VIGARA_AGENT_CONFIG")
 	if path == "" {
 		if dir, err := os.UserConfigDir(); err == nil {
-			path = defaultStatePath(dir)
+			path = agentruntime.DefaultStatePath(dir)
 		}
 	}
 	if path == "" {

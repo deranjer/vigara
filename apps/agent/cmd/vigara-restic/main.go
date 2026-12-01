@@ -1,4 +1,4 @@
-// vigira-restic provides local operator recovery and repository inspection.
+// vigara-restic provides local operator recovery and repository inspection.
 package main
 
 import (
@@ -123,7 +123,7 @@ func extractConfig(args []string) (string, []string) {
 	path := os.Getenv("VIGARA_AGENT_CONFIG")
 	if path == "" {
 		if dir, err := os.UserConfigDir(); err == nil {
-			path = filepath.Join(dir, "vigira", "agent.json")
+			path = agentruntime.DefaultStatePath(dir)
 		}
 	}
 	remaining := make([]string, 0, len(args))

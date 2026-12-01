@@ -40,9 +40,9 @@ Use an explicit DSN in the environment so credentials do not appear in command
 history or output:
 
 ```powershell
-$env:VIGARA_METRICS_BENCH_DSN = 'postgres://user:password@localhost:5432/vigira_test'
-go run ./apps/api/cmd/vigira-metrics-bench -mode audit
-go run ./apps/api/cmd/vigira-metrics-bench -mode synthetic -confirm-synthetic
+$env:VIGARA_METRICS_BENCH_DSN = 'postgres://user:password@localhost:5432/vigara_test'
+go run ./apps/api/cmd/vigara-metrics-bench -mode audit
+go run ./apps/api/cmd/vigara-metrics-bench -mode synthetic -confirm-synthetic
 ```
 
 For deployment evidence, point `VIGARA_METRICS_BENCH_DSN` at the intended
@@ -53,11 +53,11 @@ decision. Do not use fixture or synthetic output as a substitute for those
 observations.
 
 Synthetic mode accepts only loopback PostgreSQL hosts and database names with
-a `test`, `dev`, or `bench` token (for example, `vigira_test`). Names marked
+a `test`, `dev`, or `bench` token (for example, `vigara_test`). Names marked
 `prod`, `live`, or `public` are refused. It also requires
 `-confirm-synthetic`. For
 each case it creates a cryptographically random schema named
-`vigira_metrics_bench_<token>`, places an ownership token in that schema, then
+`vigara_metrics_bench_<token>`, places an ownership token in that schema, then
 drops that exact schema only after verifying the token. It never truncates or
 drops an existing schema or table. An interrupted run can leave an isolated
 schema behind; inspect it and remove it manually if desired.
@@ -99,7 +99,7 @@ The PostgreSQL boundary, empty-data, missing-table, and statement-timeout
 regression runs when `VIGARA_METRICS_BENCH_TEST_DSN` points to a local
 `test`/`dev`/`bench` database. It creates uniquely named temporary schemas and
 drops them during cleanup. For example, set this variable to the disposable
-`vigira_test` database before running the command-package Go tests.
+`vigara_test` database before running the command-package Go tests.
 Synthetic `first_post_ingest_read` is the first observed read after inserts;
 the server and operating-system caches are not cleared, so it is not a true
 storage-cold measurement. Warm results are seven repeated reads. The checked-in retention timings used the former worker cap of ten batches of 500
