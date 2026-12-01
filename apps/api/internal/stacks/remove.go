@@ -1,16 +1,69 @@
 package stacks
 
 import (
+	"context"
+	"errors"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/deranjer/vigara/apps/api/internal/audit"
 	"github.com/deranjer/vigara/internal/protocol"
+	"github.com/deranjer/vigara/internal/stack"
 	"github.com/deranjer/vigara/internal/stackgit"
+	"github.com/jackc/pgx/v5"
 )
 
-// remove deletes a stack entirely: its containers and networks on the device,
-// its files in Git, and its drafts, deployment history and binding. Named
-// volumes and host data are never deleted.
+func (a *API) cleanupRequest(ctx context.Context, id string, b Binding) (protocol.ComposeCleanupRequest, error) {
+	q := protocol.ComposeCleanupRequest{ComposeRemoveRequest: protocol.ComposeRemoveRequest{StackID: id, ProjectName: b.ProjectName}}
+	var snapshot stack.Snapshot
+	var status string
+	err := a.Pool.QueryRow(ctx, `SELECT snapshot,status FROM stack_deployments
+		WHERE stack_id=$1 AND agent_id=$2 AND project_name=$3
+		ORDER BY created_at DESC, id DESC LIMIT 1`, id, b.AgentID, b.ProjectName).Scan(&snapshot, &status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return q, nil
+	}
+	if err == nil && status == "succeeded" {
+		q.Deployed = &snapshot
+	}
+	return q, err
+}
+
+func (a *API) removePreview(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.authorize(w, r, true); !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	id := r.PathValue("id")
+	b, bound := a.lookupTarget(ctx, id)
+	if !bound {
+		respond(w, 200, protocol.ComposeCleanupPreview{})
+		return
+	}
+	q, err := a.cleanupRequest(ctx, id, b)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	var preview protocol.ComposeCleanupPreview
+	if err = a.Hub.Call(ctx, b.AgentID, protocol.MethodComposeRemovePreview, q, &preview); err != nil {
+		var channelErr *protocol.ChannelError
+		if errors.As(err, &channelErr) && channelErr.Code == protocol.ErrCodeUnknownMethod {
+			http.Error(w, "Update the agent to preview device cleanup.", http.StatusConflict)
+			return
+		}
+		fail(w, err)
+		return
+	}
+	if preview.Token != "" {
+		preview.Token = b.AgentID + ":" + preview.Token
+	}
+	respond(w, 200, preview)
+}
+
+// remove tears down the workload before deleting the Git and database records.
 func (a *API) remove(w http.ResponseWriter, r *http.Request) {
 	u, ok := a.authorize(w, r, true)
 	if !ok {
@@ -20,7 +73,8 @@ func (a *API) remove(w http.ResponseWriter, r *http.Request) {
 		Confirm string `json:"confirm"`
 		// SkipDevice forgets the stack without stopping containers, for a device
 		// that is gone or permanently offline.
-		SkipDevice bool `json:"skipDevice"`
+		SkipDevice  bool   `json:"skipDevice"`
+		VolumeToken string `json:"volumeToken,omitempty"`
 	}
 	if !decode(w, r, &q) {
 		return
@@ -28,6 +82,10 @@ func (a *API) remove(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if q.Confirm != id {
 		http.Error(w, "Type the stack ID to confirm deletion.", 422)
+		return
+	}
+	if q.VolumeToken != "" && q.SkipDevice {
+		http.Error(w, "Volume cleanup requires a connected device.", 422)
 		return
 	}
 	ctx, cancel := stackgit.DefaultTimeout(r.Context())
@@ -51,9 +109,25 @@ func (a *API) remove(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "A deployment is still active or needs reconciling. Resolve it before deleting this stack.", 409)
 		return
 	}
-	// Stop containers first: a failure here leaves the stack fully intact and retryable.
-	if b, bound := a.lookupTarget(ctx, id); bound && !q.SkipDevice {
-		if e = a.Hub.Call(ctx, b.AgentID, protocol.MethodComposeRemove, protocol.ComposeRemoveRequest{StackID: id, ProjectName: b.ProjectName}, nil); e != nil {
+	b, bound := a.lookupTarget(ctx, id)
+	previewAgent, token, hasToken := strings.Cut(q.VolumeToken, ":")
+	if q.VolumeToken != "" && (!bound || !hasToken || previewAgent != b.AgentID || token == "") {
+		http.Error(w, "The stack's device assignment changed. Open the delete preview again.", 409)
+		return
+	}
+	var cleanup protocol.ComposeCleanupResult
+	if bound && !q.SkipDevice {
+		if q.VolumeToken == "" {
+			e = a.Hub.Call(ctx, b.AgentID, protocol.MethodComposeRemove, protocol.ComposeRemoveRequest{StackID: id, ProjectName: b.ProjectName}, &cleanup)
+		} else {
+			var deviceRequest protocol.ComposeCleanupRequest
+			deviceRequest, e = a.cleanupRequest(ctx, id, b)
+			if e == nil {
+				deviceRequest.Token = token
+				e = a.Hub.Call(ctx, b.AgentID, protocol.MethodComposeRemoveVolumes, deviceRequest, &cleanup)
+			}
+		}
+		if e != nil {
 			a.record(ctx, u, id, "delete", audit.OutcomeFailure, map[string]any{"stage": "device"})
 			fail(w, e)
 			return
@@ -67,7 +141,7 @@ func (a *API) remove(w http.ResponseWriter, r *http.Request) {
 	}
 	if saved.State != "saved" {
 		a.record(ctx, u, id, "delete", audit.OutcomeFailure, map[string]any{"stage": "git", "state": saved.State})
-		http.Error(w, "Git has not confirmed the deletion. Containers were stopped; retry Delete to finish.", 502)
+		http.Error(w, "Git has not confirmed the deletion. Device cleanup may already have run. Reopen Delete to review the current state and retry.", 502)
 		return
 	}
 	tx, e := a.Pool.Begin(ctx)
@@ -91,6 +165,8 @@ func (a *API) remove(w http.ResponseWriter, r *http.Request) {
 		fail(w, e)
 		return
 	}
-	a.record(ctx, u, id, "delete", audit.OutcomeSuccess, map[string]any{"commit": saved.Commit, "skipDevice": q.SkipDevice})
-	respond(w, 200, map[string]any{"deleted": true, "commit": saved.Commit})
+	a.record(ctx, u, id, "delete", audit.OutcomeSuccess, map[string]any{
+		"commit": saved.Commit, "skipDevice": q.SkipDevice, "cleanup": cleanup,
+	})
+	respond(w, 200, map[string]any{"deleted": true, "commit": saved.Commit, "cleanup": cleanup})
 }

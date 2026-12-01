@@ -124,6 +124,7 @@ func Register(mux *http.ServeMux, c Config) *API {
 	mux.HandleFunc("GET /api/stacks/setup", a.setup)
 	mux.HandleFunc("GET /api/stacks/{id}", a.detail)
 	mux.HandleFunc("DELETE /api/stacks/{id}", a.remove)
+	mux.HandleFunc("GET /api/stacks/{id}/delete-preview", a.removePreview)
 	mux.HandleFunc("GET /api/stacks/{id}/history", a.history)
 	mux.HandleFunc("PUT /api/stacks/{id}/draft", a.putDraft)
 	mux.HandleFunc("DELETE /api/stacks/{id}/draft", a.deleteDraft)
