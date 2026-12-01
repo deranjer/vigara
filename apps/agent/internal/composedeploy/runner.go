@@ -345,6 +345,10 @@ func fingerprint(t Target, s stack.Snapshot) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 func (r *Runner) command(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	return r.commandWithStderr(ctx, dir, io.Discard, args...)
+}
+
+func (r *Runner) commandWithStderr(ctx context.Context, dir string, stderr io.Writer, args ...string) ([]byte, error) {
 	if r.runCommand != nil {
 		return r.runCommand(ctx, dir, args...)
 	}
@@ -354,7 +358,7 @@ func (r *Runner) command(ctx context.Context, dir string, args ...string) ([]byt
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "DOCKER_HOST=" + r.DockerHost, "COMPOSE_DISABLE_ENV_FILE=1", "COMPOSE_ANSI=never", "COMPOSE_PROGRESS=plain"}
 	out := &limitWriter{limit: 2 << 20}
 	cmd.Stdout = out
-	cmd.Stderr = io.Discard
+	cmd.Stderr = stderr
 	if cmd.Run() != nil {
 		return nil, errCompose
 	}
@@ -906,9 +910,11 @@ func (r *Runner) Deploy(ctx context.Context, q Request) (stack.Result, error) {
 	if !persist() {
 		return stack.Result{}, errJournal
 	}
-	if _, e = r.command(ctx, t.Directory, append(args, deploymentUpArgs(q.Job.Recreate)...)...); e != nil {
-		result.Readiness = "compose-wait-failed"
-		return fail("apply", "Compose did not confirm all services running or healthy. Inspect the stack before retrying.")
+	var stderr applyDiagnostics
+	if _, e = r.commandWithStderr(ctx, t.Directory, &stderr, append(args, deploymentUpArgs(q.Job.Recreate)...)...); e != nil {
+		message, readiness := describeApplyFailure(stderr.buf.String(), q.Images)
+		result.Readiness = readiness
+		return fail("apply", message)
 	}
 	result.Status = "succeeded"
 	result.Stage = "complete"
