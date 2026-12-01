@@ -75,29 +75,31 @@ func removeRecoveryBundles(project *os.Root) bool {
 	}
 	clean := true
 	for _, bundle := range bundles {
-		name, ok := strings.CutPrefix(bundle.Name(), "release-")
-		if !bundle.IsDir() || !ok || !allDigits(name) || !removeRecoveryBundle(recovery, bundle) {
+		name, ok := strings.CutPrefix(bundle, "release-")
+		if !ok || !allDigits(name) || !removeRecoveryBundle(recovery, bundle) {
 			clean = false
 		}
 	}
 	return clean && project.Remove(recoveryDirectory) == nil
 }
 
-func readRecoveryDir(root *os.Root) ([]os.DirEntry, error) {
+func readRecoveryDir(root *os.Root) ([]string, error) {
 	dir, err := root.Open(".")
 	if err != nil {
 		return nil, err
 	}
 	defer dir.Close()
-	return dir.ReadDir(-1)
+	// Read only names here. Resolve metadata through Root.Lstat so it remains
+	// relative to the open root even if the directory's stored path is stale.
+	return dir.Readdirnames(-1)
 }
 
-func removeRecoveryBundle(recovery *os.Root, entry os.DirEntry) bool {
-	info, err := entry.Info()
-	if err != nil {
+func removeRecoveryBundle(recovery *os.Root, name string) bool {
+	info, err := recovery.Lstat(name)
+	if err != nil || !info.IsDir() {
 		return false
 	}
-	bundle, err := recovery.OpenRoot(entry.Name())
+	bundle, err := recovery.OpenRoot(name)
 	if err != nil {
 		return false
 	}
@@ -111,22 +113,23 @@ func removeRecoveryBundle(recovery *os.Root, entry os.DirEntry) bool {
 		return false
 	}
 	for _, file := range files {
-		if file.Name() == ".gitignore" {
+		if file == ".gitignore" {
 			continue
 		}
-		number, prefix := strings.CutPrefix(file.Name(), "input-")
+		number, prefix := strings.CutPrefix(file, "input-")
 		number, suffix := strings.CutSuffix(number, ".env")
-		if !file.Type().IsRegular() || !prefix || !suffix || !allDigits(number) {
+		info, err := bundle.Lstat(file)
+		if err != nil || !info.Mode().IsRegular() || !prefix || !suffix || !allDigits(number) {
 			return false
 		}
 	}
 	for _, file := range files {
-		if file.Name() != ".gitignore" && bundle.Remove(file.Name()) != nil {
+		if file != ".gitignore" && bundle.Remove(file) != nil {
 			return false
 		}
 	}
 	if len(files) != 0 && bundle.Remove(".gitignore") != nil {
 		return false
 	}
-	return recovery.Remove(entry.Name()) == nil
+	return recovery.Remove(name) == nil
 }
