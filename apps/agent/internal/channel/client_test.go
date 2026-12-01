@@ -184,8 +184,8 @@ func TestAgentEnforcesItsOwnTierAndHidesInternalErrors(t *testing.T) {
 	expect("1", "test.manage", protocol.ErrCodeTierInsufficient)
 	expect("2", "test.unknown", protocol.ErrCodeUnknownMethod)
 	expect("3", "test.noimpl", protocol.ErrCodeUnknownMethod)
-	if reply := expect("4", "test.fail", protocol.ErrCodeInternal); strings.Contains(reply.Error.Message, "shadow") {
-		t.Fatalf("host details leaked to the server: %q", reply.Error.Message)
+	if reply := expect("4", "test.fail", protocol.ErrCodeInternal); strings.Contains(reply.Error.Message, "shadow") || !strings.Contains(reply.Error.Message, "test.fail request 4") {
+		t.Fatalf("unsafe or missing request diagnostic: %q", reply.Error.Message)
 	}
 	expect("5", "test.panic", protocol.ErrCodeInternal)
 	// The agent survives a panic and keeps answering.

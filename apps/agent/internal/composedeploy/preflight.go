@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,11 @@ import (
 )
 
 var errRequirements = errors.New("profile requirements are unavailable, changed, or unsupported on this device")
+
+type profileRequirementError string
+
+func (e profileRequirementError) Error() string { return string(e) }
+func (e profileRequirementError) Unwrap() error { return errRequirements }
 
 // exactPath rejects symlinks in every component, including an optional missing path's parents.
 func exactPath(path string) (os.FileInfo, error) {
@@ -55,19 +61,19 @@ func (r *Runner) preflight(ctx context.Context, dir string, p placement.Profile)
 		return nil
 	}
 	if r.DockerHost != "" && r.DockerHost != "unix:///var/run/docker.sock" {
-		return errRequirements
+		return profileRequirementError("Deployment profiles require the local Docker socket so the agent can verify host requirements.")
 	}
 	for key, raw := range p.Requirements {
 		switch key {
 		case "startupDependencies":
 			items, ok := raw.([]any)
 			if !ok || len(items) != 0 {
-				return errRequirements
+				return profileRequirementError("The agent does not support startup dependencies declared in this deployment profile.")
 			}
 		case "capabilities":
 			items, ok := raw.(map[string]any)
 			if !ok || len(items) != 0 {
-				return errRequirements
+				return profileRequirementError("The agent does not support capabilities declared in this deployment profile.")
 			}
 		case "mounts", "devices":
 			items, ok := raw.([]any)
@@ -91,16 +97,22 @@ func (r *Runner) preflight(ctx context.Context, dir string, p placement.Profile)
 				if os.IsNotExist(err) && !required {
 					continue
 				}
+				if os.IsNotExist(err) {
+					return profileRequirementError(fmt.Sprintf("The deployment profile requires host path %q, which is missing on this device.", path))
+				}
 				if err != nil {
-					return errRequirements
+					return profileRequirementError(fmt.Sprintf("The agent cannot verify host path %q. Check its permissions and ensure it is absolute and contains no symlinks.", path))
 				}
 				if key == "devices" && info.Mode()&os.ModeDevice == 0 {
-					return errRequirements
+					return profileRequirementError(fmt.Sprintf("The deployment profile requires a device at %q, but this path is not a device node.", path))
 				}
 				if mounted, _ := item["requireMountedFilesystem"].(bool); mounted {
 					data, err := os.ReadFile("/proc/self/mountinfo")
-					if err != nil || !mountedExactly(data, path) {
-						return errRequirements
+					if err != nil {
+						return profileRequirementError("The agent could not read the host mount table to verify the deployment profile.")
+					}
+					if !mountedExactly(data, path) {
+						return profileRequirementError(fmt.Sprintf("The deployment profile requires a filesystem mounted at %q. Mount it on this device before deploying.", path))
 					}
 				}
 			}
@@ -132,13 +144,16 @@ func (r *Runner) preflight(ctx context.Context, dir string, p placement.Profile)
 				data, err := r.command(ctx, dir, kind, "inspect", "--format", "{{json .}}", name)
 				var actual map[string]any
 				if err != nil || json.Unmarshal(data, &actual) != nil || actual["Name"] != name {
-					return errRequirements
+					if reason := commandInterruption(err); reason != "" {
+						return profileRequirementError(reason)
+					}
+					return profileRequirementError(fmt.Sprintf("The agent could not verify the external Docker %s %q required by the deployment profile. Check that it exists on this device.", kind, name))
 				}
 				for _, attribute := range []string{"driver", "scope", "internal", "attachable"} {
 					if expected, exists := item[attribute]; exists {
 						field := strings.ToUpper(attribute[:1]) + attribute[1:]
 						if actual[field] != expected {
-							return errRequirements
+							return profileRequirementError(fmt.Sprintf("The external Docker %s %q has a different %s than the deployment profile requires.", kind, name, attribute))
 						}
 					}
 				}

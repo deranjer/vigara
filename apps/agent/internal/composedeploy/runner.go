@@ -46,6 +46,7 @@ type Runner struct {
 
 var errTarget = errors.New("stack target unavailable, changed, or not approved on this device")
 var errCompose = errors.New("Compose validation or deployment failed; check the stack configuration and device prerequisites")
+var errDockerExecutable = errors.New("The device agent could not find the Docker CLI. Install Docker or make it available on the agent's PATH.")
 var errJournal = errors.New("the deployment journal could not confirm the outcome; inspect this device before retrying")
 var errExternalNetwork = errors.New("a required external network is unavailable")
 var errExternalVolume = errors.New("a required external volume is unavailable")
@@ -65,8 +66,12 @@ func validationFailure(err error) error {
 	if errors.As(err, &bindError) {
 		return &protocol.ChannelError{Code: protocol.ErrCodeBadRequest, Message: bindError.Error()}
 	}
+	var requirementError profileRequirementError
+	if errors.As(err, &requirementError) {
+		return &protocol.ChannelError{Code: protocol.ErrCodeBadRequest, Message: requirementError.Error()}
+	}
 	for _, known := range []error{
-		errStackOwner, errRecovery, errTarget, errCompose, errJournal, errExternalNetwork, errExternalVolume,
+		errStackOwner, errRecovery, errTarget, errCompose, errDockerExecutable, errJournal, errRequirements, errExternalNetwork, errExternalVolume,
 		errBindMount, errBindSource, errUnsupportedStack, errUnsupportedService, errDecryptEnvironment,
 		errDecryptServiceEnvironment, errUndeclaredServiceEnvironment, stack.ErrInvalid,
 	} {
@@ -75,6 +80,17 @@ func validationFailure(err error) error {
 		}
 	}
 	return err
+}
+
+func deploymentErrorMessage(err error, fallback string) string {
+	var diagnostic *protocol.ChannelError
+	if errors.As(validationFailure(err), &diagnostic) {
+		return diagnostic.Message
+	}
+	if message := commandInterruption(err); message != "" {
+		return message
+	}
+	return fallback
 }
 
 func validImages(images map[string]string) bool {
@@ -221,7 +237,9 @@ func Register(c *channel.Client, r *Runner) {
 			if errors.Is(err, errJournal) {
 				status = "unknown"
 			}
-			return stack.Result{Status: status, Stage: "validate", Message: err.Error(), JobID: q.Job.ID, Commit: q.Job.Snapshot.Commit, ConfigurationRevision: stack.ConfigurationRevision(q.Job.Snapshot), PlanToken: q.Token, Images: q.Images, Readiness: "not-checked"}, nil
+			message := deploymentErrorMessage(err, "The device agent could not prepare the deployment. Check the agent journal for this job.")
+			c.Logger.Warn("could not prepare stack deployment", "jobId", q.Job.ID, "error", err.Error())
+			return stack.Result{Status: status, Stage: "validate", Message: message, JobID: q.Job.ID, Commit: q.Job.Snapshot.Commit, ConfigurationRevision: stack.ConfigurationRevision(q.Job.Snapshot), PlanToken: q.Token, Images: q.Images, Readiness: "not-checked"}, nil
 		}
 		return result, nil
 	}
@@ -359,10 +377,25 @@ func (r *Runner) commandWithStderr(ctx context.Context, dir string, stderr io.Wr
 	out := &limitWriter{limit: 2 << 20}
 	cmd.Stdout = out
 	cmd.Stderr = stderr
-	if cmd.Run() != nil {
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if errors.Is(err, exec.ErrNotFound) {
+			return nil, errDockerExecutable
+		}
 		return nil, errCompose
 	}
 	return out.Bytes(), nil
+}
+
+func (r *Runner) composeConfig(ctx context.Context, dir string, resolvingImages bool, args ...string) ([]byte, error) {
+	var stderr applyDiagnostics
+	out, err := r.commandWithStderr(ctx, dir, &stderr, args...)
+	if errors.Is(err, errCompose) {
+		return nil, &protocol.ChannelError{Code: protocol.ErrCodeBadRequest, Message: describeConfigFailure(stderr.buf.String(), resolvingImages)}
+	}
+	return out, err
 }
 
 type limitWriter struct {
@@ -589,11 +622,14 @@ func (r *Runner) composeModel(ctx context.Context, s stack.Snapshot, t Target, m
 	configArgs := append(args, "config", "--format", "json")
 	if images == nil {
 		// Keep the interpolated source reference before Compose pins the release.
-		original, err := r.command(ctx, dir, configArgs...)
+		original, err := r.composeConfig(ctx, dir, false, configArgs...)
+		if err != nil {
+			return plan, err
+		}
 		var source struct {
 			Services map[string]struct{ Image string }
 		}
-		if err != nil || json.Unmarshal(original, &source) != nil {
+		if json.Unmarshal(original, &source) != nil {
 			return plan, errCompose
 		}
 		plan.Tracking = map[string]string{}
@@ -610,7 +646,7 @@ func (r *Runner) composeModel(ctx context.Context, s stack.Snapshot, t Target, m
 		}
 		configArgs = append(configArgs, "--resolve-image-digests")
 	}
-	b, e := r.command(ctx, dir, configArgs...)
+	b, e := r.composeConfig(ctx, dir, images == nil, configArgs...)
 	if e != nil {
 		return plan, e
 	}
@@ -805,7 +841,7 @@ func (r *Runner) Deploy(ctx context.Context, q Request) (stack.Result, error) {
 	}
 	plan, e := r.modelWithImages(ctx, s, t, m, q.Images)
 	if e != nil {
-		return fail("validate", e.Error())
+		return fail("validate", deploymentErrorMessage(e, "The agent could not validate the selected release on this device."))
 	}
 	if plan.Token != q.Token {
 		return fail("validate", "Device files or resolved release inputs changed after the deployment preview. Review a new preview.")
@@ -817,7 +853,7 @@ func (r *Runner) Deploy(ctx context.Context, q Request) (stack.Result, error) {
 	}
 	dir, args, e := r.workspace(ctx, s, m)
 	if e != nil {
-		return fail("validate", e.Error())
+		return fail("validate", deploymentErrorMessage(e, "The agent could not prepare the Compose configuration on this device."))
 	}
 	defer os.RemoveAll(dir)
 	// Apply files only after validation, preserving the existing project directory and data paths.
@@ -901,8 +937,16 @@ func (r *Runner) Deploy(ctx context.Context, q Request) (stack.Result, error) {
 		if !persist() {
 			return stack.Result{}, errJournal
 		}
-		if _, e = r.command(ctx, t.Directory, append(args, "pull", "--quiet", "--policy", "always")...); e != nil {
-			return fail("pull", "Image download failed. Check registry access on this device.")
+		var stderr applyDiagnostics
+		if _, e = r.commandWithStderr(ctx, t.Directory, &stderr, append(args, "pull", "--quiet", "--policy", "always")...); e != nil {
+			reason := commandInterruption(e)
+			if reason == "" {
+				reason = registryFailure(stderr.buf.String())
+			}
+			if reason == "" {
+				reason = "Docker could not download the reviewed images. Check registry access and available disk space on the target device."
+			}
+			return fail("pull", reason)
 		}
 	}
 	result.Stage = "apply"
@@ -912,6 +956,9 @@ func (r *Runner) Deploy(ctx context.Context, q Request) (stack.Result, error) {
 	}
 	var stderr applyDiagnostics
 	if _, e = r.commandWithStderr(ctx, t.Directory, &stderr, append(args, deploymentUpArgs(q.Job.Recreate)...)...); e != nil {
+		if message := commandInterruption(e); message != "" {
+			return fail("apply", message)
+		}
 		message, readiness := describeApplyFailure(stderr.buf.String(), q.Images)
 		result.Readiness = readiness
 		return fail("apply", message)

@@ -18,6 +18,9 @@ func TestApplyFailureReportsOnlySafeDockerDetails(t *testing.T) {
 		{"different registry", "Error response from daemon: No such image: registry.example/" + short, "Docker could not find an image", ""},
 		{"unreviewed image", "Error response from daemon: No such image: secret", "Docker could not find an image", ""},
 		{"health failure", "dependency failed to start: container secret is unhealthy", "Compose reported an unhealthy container", "compose-wait-failed"},
+		{"published port conflict", "failed to bind host port for secret: address already in use", "host address or port is already in use", ""},
+		{"container name conflict", "The container name \"secret\" is already in use by container 1", "name is already in use", ""},
+		{"missing bind source", "invalid mount config for type \"bind\": bind source path does not exist: secret", "the source path does not exist", ""},
 		{"unknown failure", "unexpected error containing a secret", "Compose failed during startup or its readiness check", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -26,6 +29,26 @@ func TestApplyFailureReportsOnlySafeDockerDetails(t *testing.T) {
 				t.Fatalf("diagnostic = %q, readiness = %q", message, readiness)
 			}
 		})
+	}
+}
+
+func TestComposeConfigAndRegistryDiagnostics(t *testing.T) {
+	for _, tc := range []struct {
+		stderr, want string
+		resolve      bool
+	}{
+		{"required variable OPENVPN_USER is missing a value: secret", "environment variable OPENVPN_USER", false},
+		{"unauthorized: secret", "registry denied access", true},
+		{"no matching manifest for linux/arm64: secret", "no build for this device", true},
+		{"toomanyrequests: secret", "registry rate limit", true},
+		{"manifest unknown: secret", "could not find the requested image", true},
+		{"lookup secret: no such host", "could not reach the image registry", true},
+		{"malformed config: secret", "Compose rejected the configuration", false},
+	} {
+		message := describeConfigFailure(tc.stderr, tc.resolve)
+		if !strings.Contains(message, tc.want) || strings.Contains(message, "secret") {
+			t.Errorf("got %q, want diagnostic containing %q without raw output", message, tc.want)
+		}
 	}
 }
 

@@ -13,6 +13,15 @@ func TestReleaseRepliesMustMatchCapturedOperation(t *testing.T) {
 	if got := correlatedResult(valid, s, valid.JobID, valid.PlanToken, images); got.Status != "succeeded" {
 		t.Fatal("valid result refused")
 	}
+	uncertain := valid
+	uncertain.Status = "unknown"
+	uncertain.Message = "The device journal could not confirm the outcome."
+	if got := correlatedResult(uncertain, s, valid.JobID, valid.PlanToken, images); got.Status != "unknown" || got.Stage != "reconcile" || got.Message != uncertain.Message {
+		t.Fatalf("lost correlated reconciliation detail: %+v", got)
+	}
+	if got := correlatedResult(uncertain, s, "different", valid.PlanToken, images); got.Message == uncertain.Message {
+		t.Fatal("accepted an uncorrelated reconciliation detail")
+	}
 	for _, change := range []func(*stack.Result){
 		func(r *stack.Result) { r.Readiness = "" }, func(r *stack.Result) { r.Stage = "apply" },
 		func(r *stack.Result) { r.JobID = "different" }, func(r *stack.Result) { r.Commit = "different" }, func(r *stack.Result) { r.ConfigurationRevision = "different" }, func(r *stack.Result) { r.PlanToken = "different" }, func(r *stack.Result) { r.Images = map[string]string{"web": "nginx:latest"} },
