@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ComponentProps } from 'react'
 import { Alert, Badge, Button, Card, Checkbox, Group, Modal, MultiSelect, PasswordInput, Stack, Text, TextInput, Title } from '@mantine/core'
 
 import { BackupPathInput } from './backup-path-input'
@@ -13,10 +13,10 @@ export type BackupConfig = {
 }
 export const newBackupConfig = (): BackupConfig => ({ repository: '', serverRepository: '', sourcePaths: [], initialize: true, schedule: { weekdays, time: '02:00', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' }, enabled: true, expectedRevision: 0 })
 
-export function BackupFields({ value, onChange, existing = false, disabled = false, onPathsPendingChange }: { value: BackupConfig; onChange: (value: BackupConfig) => void; existing?: boolean; disabled?: boolean; onPathsPendingChange?: (pending: boolean) => void }) {
+export function BackupFields({ value, onChange, existing = false, disabled = false, onPathsPendingChange, pathDraft }: { value: BackupConfig; onChange: (value: BackupConfig) => void; existing?: boolean; disabled?: boolean; onPathsPendingChange?: (pending: boolean) => void; pathDraft?: ComponentProps<typeof BackupPathInput>['pathDraft'] }) {
   const update = (patch: Partial<BackupConfig>) => onChange({ ...value, ...patch })
   return <Stack gap="sm">
-    <BackupPathInput paths={value.sourcePaths} onChange={(sourcePaths) => update({ sourcePaths })} disabled={disabled} onPendingChange={onPathsPendingChange} />
+    <BackupPathInput paths={value.sourcePaths} onChange={(sourcePaths) => update({ sourcePaths })} disabled={disabled} onPendingChange={onPathsPendingChange} pathDraft={pathDraft} />
     <RepositoryPathInput value={value.repository} onChange={(repository) => update({ repository })} disabled={existing || disabled} />
     <TextInput label="Repository path on the server (optional)" description="Where the server can access the same repository. Required for browsing and downloads." value={value.serverRepository} onChange={(e) => update({ serverRepository: e.currentTarget.value })} disabled={disabled} />
     {!existing && <><Checkbox label="Create a new encrypted repository" checked={value.initialize} onChange={(e) => update({ initialize: e.currentTarget.checked, password: '' })} disabled={disabled} />

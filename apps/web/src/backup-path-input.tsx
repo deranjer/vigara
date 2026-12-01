@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { Button, Group, Stack, Text, TextInput } from '@mantine/core'
 import { addBackupPath, maxBackupPaths } from './backup-path-utils'
 
-type Props = { paths: string[]; onChange: (paths: string[]) => void; disabled?: boolean; onPendingChange?: (pending: boolean) => void }
+type Props = { paths: string[]; onChange: (paths: string[]) => void; disabled?: boolean; onPendingChange?: (pending: boolean) => void; pathDraft?: { value: string; onChange: (value: string) => void } }
 
-export function BackupPathInput({ paths, onChange, disabled = false, onPendingChange }: Props) {
-  const [draft, setDraft] = useState('')
+export function BackupPathInput({ paths, onChange, disabled = false, onPendingChange, pathDraft }: Props) {
+  const [localDraft, setLocalDraft] = useState('')
+  const draft = pathDraft?.value ?? localDraft
+  const setDraft = pathDraft?.onChange ?? setLocalDraft
   const [error, setError] = useState('')
   const pathInput = useRef<HTMLInputElement>(null)
   const unavailable = disabled || paths.length >= maxBackupPaths
