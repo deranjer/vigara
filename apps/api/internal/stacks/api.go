@@ -57,6 +57,11 @@ type draft struct {
 	Files   map[string]string `json:"files"`
 	Version int64             `json:"version"`
 }
+
+func (d draft) hasChanges(saved stack.Snapshot) bool {
+	return d.Files != nil && (len(saved.Files) == 0 || !stack.Equal(d.Files, saved.Files))
+}
+
 type deployment struct {
 	AgentID    string       `json:"-"`
 	ID         string       `json:"id"`
@@ -345,20 +350,21 @@ func (a *API) list(w http.ResponseWriter, r *http.Request) {
 		fail(w, e)
 		return
 	}
-	drafts := map[string]bool{}
-	rows, e = a.Pool.Query(ctx, "SELECT stack_id FROM stack_drafts WHERE stack_id=ANY($1::text[]) AND user_id=$2", ids, u.ID)
+	drafts := map[string]draft{}
+	rows, e = a.Pool.Query(ctx, "SELECT stack_id,files FROM stack_drafts WHERE stack_id=ANY($1::text[]) AND user_id=$2", ids, u.ID)
 	if e != nil {
 		fail(w, e)
 		return
 	}
 	for rows.Next() {
 		var id string
-		if e = rows.Scan(&id); e != nil {
+		var d draft
+		if e = rows.Scan(&id, &d.Files); e != nil {
 			rows.Close()
 			fail(w, e)
 			return
 		}
-		drafts[id] = true
+		drafts[id] = d
 	}
 	e = rows.Err()
 	rows.Close()
@@ -382,7 +388,7 @@ func (a *API) list(w http.ResponseWriter, r *http.Request) {
 			project = b.ProjectName
 		}
 		latest := latestByStack[s.ID]
-		draftPresent := drafts[s.ID]
+		draftPresent := drafts[s.ID].hasChanges(s)
 		summaries = append(summaries, map[string]any{"id": s.ID, "name": name, "projectName": project, "commit": s.Commit, "digest": stack.Digest(s), "valid": validation == nil, "assigned": assigned, "agentId": b.AgentID, "deviceName": names[b.AgentID], "directory": b.Directory, "serviceCount": serviceCount(s, m), "draft": draftPresent, "imported": b.Imported, "deploymentStatus": latest.Status, "deploymentCommit": latest.Commit, "deploymentDigest": latest.Digest, "deploymentAt": latest.CreatedAt})
 	}
 	sort.Slice(summaries, func(i, j int) bool { return summaries[i]["name"].(string) < summaries[j]["name"].(string) })
@@ -423,14 +429,14 @@ func (a *API) detail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d := draft{}
-	var raw []byte
-	e = a.Pool.QueryRow(ctx, "SELECT base_commit,files,version FROM stack_drafts WHERE stack_id=$1 AND user_id=$2", s.ID, u.ID).Scan(&d.Base, &raw, &d.Version)
+	e = a.Pool.QueryRow(ctx, "SELECT base_commit,files,version FROM stack_drafts WHERE stack_id=$1 AND user_id=$2", s.ID, u.ID).Scan(&d.Base, &d.Files, &d.Version)
 	if e != nil && !errors.Is(e, pgx.ErrNoRows) {
 		fail(w, e)
 		return
 	}
-	if raw != nil {
-		_ = json.Unmarshal(raw, &d.Files)
+	if d.Version > 0 && r.URL.Query().Get("commit") == "" && !d.hasChanges(s) {
+		// Keep the version for the next optimistic write, even when there is nothing to edit.
+		d.Base, d.Files = s.Commit, nil
 	}
 	b, assigned := a.lookupTarget(ctx, s.ID)
 	respond(w, 200, map[string]any{"snapshot": s, "draft": d, "assigned": assigned, "agentId": b.AgentID, "projectName": b.ProjectName, "branch": repo.Branch, "digest": stack.Digest(s)})
@@ -945,7 +951,7 @@ func (a *API) tick(ctx context.Context) {
 	if automatic && !a.automaticImageAllowed(callCtx, s, policyVersion) {
 		result = stack.Result{Status: "failed", Stage: "policy", Message: "Automatic update canceled: its policy or maintenance window changed. A future window will use a fresh preview."}
 	} else if guard := a.checkCapturedDeployment(callCtx, s, c); guard != nil {
-		result = stack.Result{Status: "failed", Stage: "validate", Message: "Deployment was not sent: current profile assignments or repository access require review."}
+		result = stack.Result{Status: "failed", Stage: "validate", Message: deploymentGuardMessage(guard)}
 	} else {
 		// The running job is now authorized. Later policy changes affect future
 		// jobs, and never interrupt an already dispatched Compose operation.
@@ -962,14 +968,7 @@ func (a *API) tick(ctx context.Context) {
 	}
 	cancel()
 	if e != nil {
-		result = stack.Result{Status: "unknown", Stage: "reconcile", Message: "Device disconnected or did not confirm the outcome. Check device status before another deployment."}
-		var channelError *protocol.ChannelError
-		if errors.Is(e, channel.ErrAgentOffline) {
-			result = stack.Result{Status: "failed", Stage: "connect", Message: "The device is offline. No deployment was sent."}
-		}
-		if errors.As(e, &channelError) && (channelError.Code == protocol.ErrCodeUnknownMethod || channelError.Code == protocol.ErrCodeTierInsufficient || channelError.Code == protocol.ErrCodeBadRequest) {
-			result = stack.Result{Status: "failed", Stage: "validate", Message: "The device refused the deployment. Check its agent version, approved target and deploy permission."}
-		}
+		result = deploymentChannelFailure(e)
 	}
 	if result.Status != "succeeded" && result.Status != "failed" {
 		result.Status = "unknown"

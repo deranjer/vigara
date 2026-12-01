@@ -2,20 +2,20 @@ import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Card, Checkbox, Group, NativeSelect, Stack, Text, Textarea, TextInput, Title } from '@mantine/core'
 import { isEncryptedEnvironmentFile } from './stack-environment-utils'
 
-type Source = { version: number; digest: string }
+type Source = { commit: string } | { version: number; digest: string }
 type Encrypted = { path: string; ciphertext: string; manifest: string }
 type Props = {
   id: string
   files: Record<string, string>
   busy: boolean
-  persistDraft: () => Promise<{ version: number; digest?: string }>
+  getSource: () => Promise<Source>
   onBusy: (busy: boolean) => void
   onEncrypted: (value: Encrypted) => void
 }
 
 // Plaintext lives only in this short-lived form. It never enters the stack
 // draft, query cache, Monaco model, local/session storage or URL.
-export function SecretEditor({ id, files, busy, persistDraft, onBusy, onEncrypted }: Props) {
+export function SecretEditor({ id, files, busy, getSource, onBusy, onEncrypted }: Props) {
   const [path, setPath] = useState(() => Object.keys(files).find(isEncryptedEnvironmentFile) || 'secrets/runtime.env.age')
   const [value, setValue] = useState('')
   const [editing, setEditing] = useState(false)
@@ -77,10 +77,8 @@ export function SecretEditor({ id, files, busy, persistDraft, onBusy, onEncrypte
     setPending(true)
     onBusy(true)
     try {
-      const draft = await persistDraft()
+      const selected = await getSource()
       if (generation.current !== current) return
-      if (!draft.digest) throw new Error('Reload before revealing environment values.')
-      const selected = { version: draft.version, digest: draft.digest }
       const result = await post<{ value: string }>('/reveal', { path, source: selected }, abort.signal)
       if (generation.current !== current) return
       setSource(selected); setValue(result.value); setEditing(true)
@@ -100,12 +98,7 @@ export function SecretEditor({ id, files, busy, persistDraft, onBusy, onEncrypte
     setPending(true)
     onBusy(true)
     try {
-      let exact = selected
-      if (!exact) {
-        const draft = await persistDraft()
-        if (!draft.digest) throw new Error('Reload before editing environment values.')
-        exact = { version: draft.version, digest: draft.digest }
-      }
+      const exact = selected ?? await getSource()
       if (generation.current !== current) return
       const result = await post<Encrypted>('', { path, source: exact, value: plaintext }, abort.signal)
       if (generation.current !== current) return
@@ -127,12 +120,11 @@ export function SecretEditor({ id, files, busy, persistDraft, onBusy, onEncrypte
     setPending(true)
     onBusy(true)
     try {
-      const draft = await persistDraft()
-      if (!draft.digest) throw new Error('Reload before generating environment values.')
+      const source = await getSource()
       if (generation.current !== current) return
       const variable: Record<string, unknown> = { name, kind: genKind, overwrite: genOverwrite }
       if (genLength.trim()) variable.length = Number(genLength)
-      const result = await post<Encrypted & { generated: { name: string; status: string }[] }>('/generate', { path, source: { version: draft.version, digest: draft.digest }, variables: [variable] }, abort.signal)
+      const result = await post<Encrypted & { generated: { name: string; status: string }[] }>('/generate', { path, source, variables: [variable] }, abort.signal)
       if (generation.current !== current) return
       setPath(result.path)
       onEncrypted(result)
@@ -145,7 +137,7 @@ export function SecretEditor({ id, files, busy, persistDraft, onBusy, onEncrypte
 
   return <Card withBorder padding="lg"><Stack>
     <Title order={3}>Encrypted environment</Title>
-    <Text size="sm" c="dimmed">Values are hidden. Reveal and edit explicitly decrypts the exact saved draft on the server and records an audit event. This works while the device is offline. Encrypting adds ciphertext to your draft; save the revision when ready.</Text>
+    <Text size="sm" c="dimmed">Reveal and edit decrypts values from the saved revision or draft and records an audit event. This works while the device is offline. Encrypting adds ciphertext to your draft. Commit the draft to save it in Git.</Text>
     <Text size="sm" c="dimmed">New stacks set up age encryption automatically on first use; their device must be online and updated for setup. They reuse this installation’s recovery key. After first encryption, download a copy and save it securely outside this server.</Text>
     <Button component="a" href="/api/stacks/imports/recovery" download variant="subtle" disabled={busy || !Object.keys(files).some((file) => file.endsWith('.age'))}>Download recovery key</Button>
     <TextInput label="Encrypted file path" value={path} disabled={busy} onChange={(event) => { hide(); setPath(event.currentTarget.value) }} autoComplete="off" />

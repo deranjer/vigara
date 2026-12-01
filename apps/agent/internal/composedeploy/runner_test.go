@@ -250,7 +250,7 @@ func TestFailedApplyPersistsReleaseWithoutClaimingReadiness(t *testing.T) {
 		return []byte(`{"services":{"web":{"image":"` + testImage + `"}}}`), nil
 	}
 	got, err := r.Deploy(context.Background(), q)
-	if err != nil || got.Status != "failed" || got.Stage != "apply" || got.Readiness != "compose-wait-failed" || got.JobID != q.Job.ID || got.ConfigurationRevision != stack.ConfigurationRevision(s) || !stack.Equal(got.Images, p.Images) || strings.Contains(got.Message, "secret") {
+	if err != nil || got.Status != "failed" || got.Stage != "apply" || got.Readiness != "" || got.JobID != q.Job.ID || got.ConfigurationRevision != stack.ConfigurationRevision(s) || !stack.Equal(got.Images, p.Images) || strings.Contains(got.Message, "secret") {
 		t.Fatal("failed release was not recorded honestly", got, err)
 	}
 	r.runCommand = func(context.Context, string, ...string) ([]byte, error) {
@@ -258,7 +258,7 @@ func TestFailedApplyPersistsReleaseWithoutClaimingReadiness(t *testing.T) {
 		return nil, nil
 	}
 	repeated, err := r.Deploy(context.Background(), q)
-	if err != nil || repeated.Status != "failed" || repeated.Readiness != "compose-wait-failed" {
+	if err != nil || repeated.Status != "failed" || repeated.Readiness != "" || repeated.Message != got.Message {
 		t.Fatal("failed journal not recovered", repeated, err)
 	}
 }

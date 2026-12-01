@@ -37,7 +37,7 @@ export default function ComposeEditor({ stackId, path, value, original, compare,
     const saved = monaco.editor.createModel('', language, uri('saved'))
     draft.updateOptions(indentation); saved.updateOptions(indentation)
     models.current = { draft, saved }
-    const subscription = draft.onDidChangeContent(() => { if (!review) callbacks.current.onChange(draft.getValue()) })
+    const subscription = draft.onDidChangeContent((event) => { if (!review && !event.isFlush) callbacks.current.onChange(draft.getValue()) })
     return () => { subscription.dispose(); draft.dispose(); saved.dispose(); models.current = null }
   }, [path, stackId, review, editorId])
 

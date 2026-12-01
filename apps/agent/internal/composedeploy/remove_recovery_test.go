@@ -18,7 +18,12 @@ func TestRemoveGeneratedRecovery(t *testing.T) {
 		{name: "unknown bundle file", launcher: recoveryHeader, unknown: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dir := t.TempDir()
+			// Targets reach cleanup after path canonicalization. The test's temp
+			// directory can have an aliased parent or different casing.
+			dir, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
 			paths := map[string]string{
 				"start.sh":     tc.launcher,
 				"compose.yaml": "services: {}\n",
@@ -38,9 +43,9 @@ func TestRemoveGeneratedRecovery(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			for range 2 {
+			for attempt := range 2 {
 				if got := removeGeneratedRecovery(dir); got != tc.clean {
-					t.Fatalf("cleanup = %t, want %t", got, tc.clean)
+					t.Fatalf("cleanup attempt %d = %t, want %t", attempt+1, got, tc.clean)
 				}
 			}
 			for path, contents := range paths {
@@ -58,7 +63,11 @@ func TestRemoveGeneratedRecovery(t *testing.T) {
 }
 
 func TestRemoveGeneratedRecoveryKeepsSymlinkTarget(t *testing.T) {
-	project, other := t.TempDir(), t.TempDir()
+	project, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := t.TempDir()
 	if err := os.WriteFile(filepath.Join(project, "start.sh"), []byte(recoveryHeader), 0600); err != nil {
 		t.Fatal(err)
 	}
