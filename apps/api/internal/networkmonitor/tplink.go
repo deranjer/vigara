@@ -18,7 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const TPLinkMasterKeyVar = "VIGIRA_TPLINK_MASTER_KEY"
+const TPLinkMasterKeyVar = "VIGARA_TPLINK_MASTER_KEY"
 
 type tplinkMonitor struct {
 	*Service

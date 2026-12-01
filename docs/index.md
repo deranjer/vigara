@@ -1,6 +1,6 @@
-# Vigira documentation
+# Vigara documentation
 
-Vigira is a self-hosted monitoring and backup project for household devices. This site collects its architecture, protocol, and deployment decisions as the project develops.
+Vigara is a self-hosted monitoring and backup project for household devices. This site collects its architecture, protocol, and deployment decisions as the project develops.
 
 ## Technical reference
 

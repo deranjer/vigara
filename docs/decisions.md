@@ -8,7 +8,7 @@ Status: **initial decisions recorded**. These are the user-confirmed choices and
 |---|---|---|---|
 | 1 | Device scale and hardware | Plan for a few dozen devices initially and keep sampling/retention configurable. Build native Windows and Linux agents; select concrete CPU architecture targets during release planning. | Adopted default; architecture packaging remains an implementation detail |
 | 2 | Device models and versions | Prefer supported APIs, SNMP, or agents, and document support per model/firmware. Do not promise uniform Synology or TP-Link support without the actual model and version. | Adopted default |
-| 3 | Server placement and reachability | Run the Vigira server on the local network. Use a VPN for remote access/reachability for now; agents initiate outbound HTTPS to the server. | Decided |
+| 3 | Server placement and reachability | Run the Vigara server on the local network. Use a VPN for remote access/reachability for now; agents initiate outbound HTTPS to the server. | Decided |
 | 4 | Backup destinations | Support local drives and network drives for the initial backup target. Off-site/object storage is outside the current destination decision. | Decided |
 | 5 | Recovery scope | Focus on file backup and file restore for now. Do not plan bare-metal recovery in the current scope. | Decided |
 | 6 | Recovery objectives and retention | Make retention a backup-policy setting. No fixed RPO/RTO target is set yet; avoid promising one until a workload needs it. | Retention policy decided; RPO/RTO deferred |

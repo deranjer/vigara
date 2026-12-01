@@ -108,7 +108,7 @@ func TestAgentDownloadCancelRejectsBootstrapToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := NewHandler(pool, sessions)
-	handler.ConfigureDownloads("https://vigira.example", releaseDir)
+	handler.ConfigureDownloads("https://vigara.example", releaseDir)
 	mux := http.NewServeMux()
 	handler.Register(mux)
 	create := httptest.NewRequest(http.MethodPost, "/api/agent-downloads", strings.NewReader(`{"target":"linux-amd64","name":"Synthetic node","features":[],"docker":{"mode":"exec","host":"unix:///var/run/docker.sock","files":"write"}}`))
@@ -197,18 +197,18 @@ func TestAgentDownloadCancelRejectsBootstrapToken(t *testing.T) {
 
 func TestConfigureServerURLsEnforcesTransportPolicy(t *testing.T) {
 	h := &Handler{}
-	rejected := h.ConfigureServerURLs("http://192.168.1.97:8080/", []string{"https://vigira.example", "http://100.101.102.103:8080", "http://vigira.example", "https://vigira.example"}, false)
+	rejected := h.ConfigureServerURLs("http://192.168.1.97:8080/", []string{"https://vigara.example", "http://100.101.102.103:8080", "http://vigara.example", "https://vigara.example"}, false)
 	if len(rejected) != 3 {
 		t.Fatalf("without opt-in rejected %d URLs, want 3 plain-HTTP entries: %v", len(rejected), rejected)
 	}
-	if got := h.serverURLs; len(got) != 1 || got[0] != "https://vigira.example" {
+	if got := h.serverURLs; len(got) != 1 || got[0] != "https://vigara.example" {
 		t.Fatalf("serverURLs = %v", got)
 	}
-	rejected = h.ConfigureServerURLs("http://192.168.1.97:8080/", []string{"http://100.101.102.103:8080", "http://vigira.example", "https://vigira.example"}, true)
-	if len(rejected) != 1 || !strings.Contains(rejected[0].Error(), "vigira.example") {
+	rejected = h.ConfigureServerURLs("http://192.168.1.97:8080/", []string{"http://100.101.102.103:8080", "http://vigara.example", "https://vigara.example"}, true)
+	if len(rejected) != 1 || !strings.Contains(rejected[0].Error(), "vigara.example") {
 		t.Fatalf("opt-in must still reject plain HTTP to a public host: %v", rejected)
 	}
-	want := []string{"http://192.168.1.97:8080", "http://100.101.102.103:8080", "https://vigira.example"}
+	want := []string{"http://192.168.1.97:8080", "http://100.101.102.103:8080", "https://vigara.example"}
 	if strings.Join(h.serverURLs, ",") != strings.Join(want, ",") {
 		t.Fatalf("serverURLs = %v, want %v", h.serverURLs, want)
 	}
@@ -252,7 +252,7 @@ func TestPrivateHTTPBundleCarriesInsecureMarkerAndOnlyApprovedURLs(t *testing.T)
 	}
 	handler := NewHandler(pool, sessions)
 	handler.ConfigureDownloads("", releaseDir)
-	if rejected := handler.ConfigureServerURLs("http://192.168.1.97:8080", []string{"http://100.101.102.103:8080", "https://vigira.example"}, true); len(rejected) != 0 {
+	if rejected := handler.ConfigureServerURLs("http://192.168.1.97:8080", []string{"http://100.101.102.103:8080", "https://vigara.example"}, true); len(rejected) != 0 {
 		t.Fatalf("unexpected rejected URLs: %v", rejected)
 	}
 	mux := http.NewServeMux()
@@ -326,16 +326,16 @@ func TestPrivateHTTPBundleCarriesInsecureMarkerAndOnlyApprovedURLs(t *testing.T)
 
 	// The agent binary must be installed to a path the service account can execute
 	// before enrollment, because the extracted bundle may sit in a private home directory.
-	if install, enroll := strings.Index(installer, "install -m 0755"), strings.Index(installer, " enroll "); install < 0 || enroll < 0 || install > enroll || strings.Contains(installer, `sudo -u vigira-agent "$BASE/`) {
+	if install, enroll := strings.Index(installer, "install -m 0755"), strings.Index(installer, " enroll "); install < 0 || enroll < 0 || install > enroll || strings.Contains(installer, `sudo -u vigara-agent "$BASE/`) {
 		t.Fatalf("installer must install the binary to /usr/local/bin before enrolling from there: %s", installer)
 	}
 
 	// An approved HTTPS alternate is not flagged.
-	rec = post(`{"target":"linux-amd64","serverUrl":"https://vigira.example/","name":"TLS node","features":[]}`)
+	rec = post(`{"target":"linux-amd64","serverUrl":"https://vigara.example/","name":"TLS node","features":[]}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("https bundle returned %d: %s", rec.Code, rec.Body.String())
 	}
-	if bootstrap, _ = bootstrapFor(rec); bootstrap.ServerURL != "https://vigira.example" || bootstrap.InsecureHTTP {
+	if bootstrap, _ = bootstrapFor(rec); bootstrap.ServerURL != "https://vigara.example" || bootstrap.InsecureHTTP {
 		t.Fatalf("https bootstrap = %+v", bootstrap)
 	}
 

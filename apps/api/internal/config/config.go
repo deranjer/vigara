@@ -25,7 +25,7 @@ func Load() (Config, error) {
 	cfg := Config{
 		MCPURL:                       os.Getenv("VIGARA_MCP_URL"),
 		Address:                      envOr("VIGARA_ADDR", ":8080"),
-		DatabaseURL:                  envOr("VIGARA_DATABASE_URL", "postgres://vigira:vigira@localhost:5432/vigira?sslmode=disable"),
+		DatabaseURL:                  envOr("VIGARA_DATABASE_URL", "postgres://vigara:vigara@localhost:5432/vigara?sslmode=disable"),
 		TelemetryRawRetentionHours:   30 * 24,
 		TelemetryRollupRetentionDays: 365,
 		AndroidBackupRoot:            os.Getenv("VIGARA_ANDROID_BACKUP_ROOT"),

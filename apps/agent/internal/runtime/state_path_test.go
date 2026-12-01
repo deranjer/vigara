@@ -1,4 +1,4 @@
-package main
+package runtime
 
 import (
 	"os"
@@ -17,7 +17,7 @@ func TestDefaultStatePathPrefersCanonicalThenLegacyCredentials(t *testing.T) {
 	if err := os.WriteFile(old, []byte("{}"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if got := defaultStatePath(userDir); got != old {
+	if got := DefaultStatePath(userDir); got != old {
 		t.Fatalf("legacy credentials ignored: %s", got)
 	}
 	current := filepath.Join(userDir, "vigara", "agent.json")
@@ -27,7 +27,7 @@ func TestDefaultStatePathPrefersCanonicalThenLegacyCredentials(t *testing.T) {
 	if err := os.WriteFile(current, []byte("{}"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if got := defaultStatePath(userDir); got != current {
+	if got := DefaultStatePath(userDir); got != current {
 		t.Fatalf("canonical path not preferred: %s", got)
 	}
 }

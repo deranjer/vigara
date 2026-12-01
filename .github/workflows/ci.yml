@@ -20,18 +20,18 @@ jobs:
       postgres:
         image: postgres:17-alpine
         env:
-          POSTGRES_DB: vigira_test
-          POSTGRES_USER: vigira
-          POSTGRES_PASSWORD: vigira_test
+          POSTGRES_DB: vigara_test
+          POSTGRES_USER: vigara
+          POSTGRES_PASSWORD: vigara_test
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U vigira -d vigira_test"
+          --health-cmd "pg_isready -U vigara -d vigara_test"
           --health-interval 5s
           --health-timeout 3s
           --health-retries 10
     env:
-      VIGARA_TEST_DATABASE_URL: postgres://vigira:vigira_test@localhost:5432/vigira_test?sslmode=disable
+      VIGARA_TEST_DATABASE_URL: postgres://vigara:vigara_test@localhost:5432/vigara_test?sslmode=disable
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -56,7 +56,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - run: go test ./apps/agent/internal/selfupdate ./apps/agent/cmd/vigira-agent
+      - run: go test ./apps/agent/internal/selfupdate ./apps/agent/cmd/vigara-agent
       - name: Check client installer and updater provisioning
         shell: pwsh
         run: |

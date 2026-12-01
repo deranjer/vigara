@@ -141,7 +141,7 @@ Get-Service VigaraAgent
 & 'C:\Program Files\Vigara\vigara-agent.exe' --config 'C:\ProgramData\Vigara\agent.json' run
 ```
 
-Stop the service before running the agent in the foreground for diagnosis. Running the downloaded binary without `--config` looks for a separate per-user state file under `%APPDATA%\vigira\agent.json`, which can report “not enrolled” even when the service is enrolled. A device listed as enrolled only confirms the server accepted enrollment; it does not confirm local credential persistence or service startup. If enrollment was accepted but no state file was saved, its one-use token cannot be reused: download a fresh bundle.
+Stop the service before running the agent in the foreground for diagnosis. Running the downloaded binary without `--config` looks for a separate per-user state file under `%APPDATA%\vigara\agent.json`, which can report “not enrolled” even when the service is enrolled. A device listed as enrolled only confirms the server accepted enrollment; it does not confirm local credential persistence or service startup. If enrollment was accepted but no state file was saved, its one-use token cannot be reused: download a fresh bundle.
 
 The state directory and file use a protected Windows ACL for the enrolling
 account, local administrators, and LocalSystem, so the service can read the

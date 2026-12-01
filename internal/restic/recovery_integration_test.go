@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const recoveryDrillPassword = "vigira-disposable-restic-drill"
+const recoveryDrillPassword = "vigara-disposable-restic-drill"
 
 // TestResticRecoveryDrill exercises the managed runner against real Restic.
 // Set VIGARA_RESTIC_DRILL=1 to opt in; all repository and fixture data lives

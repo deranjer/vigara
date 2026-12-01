@@ -1,6 +1,6 @@
 # Notification channels
 
-Vigira can deliver alert transitions to ntfy, Gotify, Discord and phones running the Vigara Android app. The Vigara app channel is always present and needs no settings. Administrators add ntfy, Gotify and Discord channels under Settings > Notifications, any number of each (up to 20 in all); **Send test** tries the settings before they are saved.
+Vigara can deliver alert transitions to ntfy, Gotify, Discord and phones running the Vigara Android app. The Vigara app channel is always present and needs no settings. Administrators add ntfy, Gotify and Discord channels under Settings > Notifications, any number of each (up to 20 in all); **Send test** tries the settings before they are saved.
 
 ## Master key
 

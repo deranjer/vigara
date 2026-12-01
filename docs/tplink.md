@@ -44,7 +44,7 @@ Earlier measurements stay on that agent's record.
 
 ## Experimental router status and EasyMesh probe
 
-Set `VIGIRA_TPLINK_MASTER_KEY` in the Vigara server process or container
+Set `VIGARA_TPLINK_MASTER_KEY` in the Vigara server process or container
 environment to 32 random bytes encoded in base64. Back up the key separately
 from the database and keep it across restarts. On the BE550 device page,
 open **Settings → TP-Link password** and save the local router password.

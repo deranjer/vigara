@@ -420,7 +420,7 @@ github_app_key=$(openssl rand -base64 32)
   if [[ $mode == caddy ]]; then
     printf 'VIGARA_DOMAIN=%s\nVIGARA_PROXY_NETWORK=%s\n' "$domain" "$network"
   else
-    printf 'POSTGRES_USER=vigira\nPOSTGRES_DB=vigira\n'
+    printf 'POSTGRES_USER=vigara\nPOSTGRES_DB=vigara\n'
     printf 'VIGARA_BIND_ADDRESS=%s\nVIGARA_PORT=%s\nVIGARA_COOKIE_SECURE=%s\n' "$bind" "$port" "$secure"
   fi
 } > "$temporary/.env"

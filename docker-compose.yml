@@ -2,13 +2,13 @@ services:
   postgres:
     image: postgres:17-alpine
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-vigira}
-      POSTGRES_USER: ${POSTGRES_USER:-vigira}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-vigira}
+      POSTGRES_DB: ${POSTGRES_DB:-vigara}
+      POSTGRES_USER: ${POSTGRES_USER:-vigara}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-vigara}
     ports: ["5432:5432"]
     volumes: [postgres-data:/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-vigira} -d ${POSTGRES_DB:-vigira}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-vigara} -d ${POSTGRES_DB:-vigara}"]
       interval: 5s
       timeout: 3s
       retries: 10

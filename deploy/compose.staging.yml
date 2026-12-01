@@ -3,8 +3,8 @@ services:
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-vigira}
-      POSTGRES_USER: ${POSTGRES_USER:-vigira}
+      POSTGRES_DB: ${POSTGRES_DB:-vigara}
+      POSTGRES_USER: ${POSTGRES_USER:-vigara}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
     volumes:
       - postgres-data:/var/lib/postgresql/data

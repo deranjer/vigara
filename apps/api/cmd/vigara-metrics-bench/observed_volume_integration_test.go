@@ -37,7 +37,7 @@ func TestObservedVolumePostgresWindowsAndFailureStates(t *testing.T) {
 	if _, err := rand.Read(bytes[:]); err != nil {
 		t.Fatal(err)
 	}
-	schema := "vigira_observed_volume_" + hex.EncodeToString(bytes[:])
+	schema := "vigara_observed_volume_" + hex.EncodeToString(bytes[:])
 	if _, err := admin.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
 		t.Fatal(err)
 	}

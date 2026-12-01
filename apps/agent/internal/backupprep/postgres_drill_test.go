@@ -84,7 +84,7 @@ func TestPostgreSQLRestoreDrill(t *testing.T) {
 	t.Logf("PostgreSQL server: %s", serverVersion)
 
 	suffix := fmt.Sprintf("%d_%d", time.Now().UnixNano(), os.Getpid())
-	sourceDB, restoreDB := "vigira_drill_source_"+suffix, "vigira_drill_restore_"+suffix
+	sourceDB, restoreDB := "vigara_drill_source_"+suffix, "vigara_drill_restore_"+suffix
 	for _, database := range []string{sourceDB, restoreDB} {
 		if _, err := admin.Exec(ctx, "CREATE DATABASE "+pgx.Identifier{database}.Sanitize()); err != nil {
 			t.Fatalf("create disposable database: %v", err)

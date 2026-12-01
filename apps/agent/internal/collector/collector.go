@@ -1,4 +1,4 @@
-// Package collector gathers bounded host telemetry for the Vigira agent.
+// Package collector gathers bounded host telemetry for the Vigara agent.
 package collector
 
 import (

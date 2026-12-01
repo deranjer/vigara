@@ -34,7 +34,7 @@ if ($Scenario -ne 'managed') { [IO.File]::WriteAllText((Join-Path $bundle 'vigar
 if ($Scenario -eq 'managed') {
   Push-Location $repo
   try {
-    & go build -o (Join-Path $bundle 'vigara-agent.exe') ./apps/agent/cmd/vigira-agent
+    & go build -o (Join-Path $bundle 'vigara-agent.exe') ./apps/agent/cmd/vigara-agent
     if ($LASTEXITCODE -ne 0) { throw 'Could not build the managed installer fixture agent' }
   } finally { Pop-Location }
   [IO.File]::WriteAllText((Join-Path $bundle 'restic.exe'),'synthetic restic, never run')

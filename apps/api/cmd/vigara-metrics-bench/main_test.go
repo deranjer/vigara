@@ -11,14 +11,14 @@ func TestLocalTestTargetRequiresLoopbackAndMarkedDatabase(t *testing.T) {
 		host, database string
 		want           bool
 	}{
-		{"localhost", "vigira_test", true},
+		{"localhost", "vigara_test", true},
 		{"127.0.0.1", "metrics_bench", true},
-		{"::1", "vigira_dev", true},
-		{"localhost", "vigira", false},
-		{"localhost", "vigira_device", false},
+		{"::1", "vigara_dev", true},
+		{"localhost", "vigara", false},
+		{"localhost", "vigara_device", false},
 		{"localhost", "prod_test", false},
-		{"localhost", "vigira_public_bench", false},
-		{"db.internal", "vigira_test", false},
+		{"localhost", "vigara_public_bench", false},
+		{"db.internal", "vigara_test", false},
 		{"10.0.0.1", "metrics_bench", false},
 	} {
 		if got := localTestTarget(tc.host, tc.database); got != tc.want {
