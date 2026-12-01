@@ -374,9 +374,9 @@ func TestHistoryAfterRetentionCombinesRecentRawAndMultipleRollupBuckets(t *testi
 
 func inventoryTestPool(t *testing.T, extraMigrations ...string) *pgxpool.Pool {
 	t.Helper()
-	databaseURL := os.Getenv("VIGIRA_TEST_DATABASE_URL")
+	databaseURL := os.Getenv("VIGARA_TEST_DATABASE_URL")
 	if databaseURL == "" {
-		t.Skip("set VIGIRA_TEST_DATABASE_URL to run PostgreSQL integration tests")
+		t.Skip("set VIGARA_TEST_DATABASE_URL to run PostgreSQL integration tests")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

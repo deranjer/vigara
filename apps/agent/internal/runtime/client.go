@@ -140,7 +140,7 @@ func (c *Client) Cycle(ctx context.Context) (time.Duration, error) {
 	if err != nil && errors.As(err, &rejected) && rejected.status == http.StatusForbidden && len(dockerTierCapabilities()) > 0 && !c.tiersSuppressed.Load() {
 		// The server only rejects a report that exceeds the enrollment scope. Keep monitoring
 		// working by dropping the Docker tiers, and say clearly how to enable them.
-		slog.Warn("the server does not allow this agent's Docker management tiers; they are disabled until the device is re-enrolled with that access (or VIGIRA_DOCKER_MODE is unset)")
+		slog.Warn("the server does not allow this agent's Docker management tiers; they are disabled until the device is re-enrolled with that access (or VIGARA_DOCKER_MODE is unset)")
 		c.tiersSuppressed.Store(true)
 		request.Capabilities = c.capabilities()
 		response = protocol.AgentResponse{}
@@ -251,12 +251,12 @@ func (c *Client) capabilities() []string {
 
 // dockerTierCapabilities returns the Docker management tiers the local operator
 // has enabled. They apply only when Docker collection itself is enabled, and an
-// invalid VIGIRA_DOCKER_MODE offers nothing rather than guessing.
+// invalid VIGARA_DOCKER_MODE offers nothing rather than guessing.
 func dockerTierCapabilities() []string {
-	if !strings.EqualFold(strings.TrimSpace(os.Getenv("VIGIRA_DOCKER_ENABLED")), "true") {
+	if !strings.EqualFold(strings.TrimSpace(os.Getenv("VIGARA_DOCKER_ENABLED")), "true") {
 		return nil
 	}
-	capabilities, err := protocol.DockerTierCapabilities(os.Getenv("VIGIRA_DOCKER_MODE"))
+	capabilities, err := protocol.DockerTierCapabilities(os.Getenv("VIGARA_DOCKER_MODE"))
 	if err != nil {
 		slog.Warn("ignoring invalid Docker mode; no management capability is offered", "error", err)
 		return nil

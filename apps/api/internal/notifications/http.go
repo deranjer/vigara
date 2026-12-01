@@ -110,7 +110,7 @@ type Channel struct {
 type Settings struct {
 	Channels   []Channel  `json:"channels"`
 	QuietHours QuietHours `json:"quietHours"`
-	// LinksEnabled is false without VIGIRA_PUBLIC_URL: no tap target or action buttons.
+	// LinksEnabled is false without VIGARA_PUBLIC_URL: no tap target or action buttons.
 	LinksEnabled bool `json:"linksEnabled"`
 	CanManage    bool `json:"canManage"`
 	// CanStore is false without a master key: channels cannot be added or edited.

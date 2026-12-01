@@ -24,7 +24,7 @@ Status: **P0 foundations, P1 (read-only Containers page), P2 (lifecycle actions)
 
 ### Agent capability tiers
 
-Each tier is enabled locally on the host, for example with `VIGIRA_DOCKER_MODE`. A higher tier includes the lower ones.
+Each tier is enabled locally on the host, for example with `VIGARA_DOCKER_MODE`. A higher tier includes the lower ones.
 
 | Tier | Allows |
 |---|---|

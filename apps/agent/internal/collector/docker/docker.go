@@ -83,7 +83,7 @@ func (c *Collector) Descriptor() modules.Descriptor {
 	return modules.Descriptor{
 		ID: ModuleID, Version: "1.0.0", Platforms: []string{"linux", "darwin", "windows"},
 		Capabilities:  []string{"docker_inventory", "docker_container_resources"},
-		Configuration: []modules.ConfigField{{Name: "VIGIRA_DOCKER_ENABLED", Type: "boolean", Description: "Explicit local opt-in; disabled by default"}, {Name: "VIGIRA_DOCKER_HOST", Type: "string", Required: true, Description: "Explicit unix socket or loopback API proxy endpoint"}},
+		Configuration: []modules.ConfigField{{Name: "VIGARA_DOCKER_ENABLED", Type: "boolean", Description: "Explicit local opt-in; disabled by default"}, {Name: "VIGARA_DOCKER_HOST", Type: "string", Required: true, Description: "Explicit unix socket or loopback API proxy endpoint"}},
 		Permissions:   []modules.PermissionSpec{{Name: "docker.read", Description: "Read inventory and resource stats from the locally configured endpoint"}},
 		Metrics:       []modules.MetricSpec{{Name: "docker_memory_usage_bytes", Unit: "By"}, {Name: "docker_memory_limit_bytes", Unit: "By"}, {Name: "docker_memory_used_percent", Unit: "%"}, {Name: "docker_cpu_capacity_used_percent", Unit: "%"}, {Name: "docker_processes", Unit: "1"}, {Name: "docker_network_receive_bytes_per_second", Unit: "By/s"}, {Name: "docker_network_transmit_bytes_per_second", Unit: "By/s"}},
 	}

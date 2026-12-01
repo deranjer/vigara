@@ -122,13 +122,13 @@ func describe(err error) (state, message string) {
 	case errors.As(err, &channelErr):
 		switch channelErr.Code {
 		case protocol.ErrCodeUnknownMethod:
-			return StateUnavailable, "Docker access is not enabled on this host. Open Device info > Reinstall agent, select Configure Docker access, then run the installer on this host. Manual setup uses VIGIRA_DOCKER_ENABLED=true and VIGIRA_DOCKER_HOST on the agent service."
+			return StateUnavailable, "Docker access is not enabled on this host. Open Device info > Reinstall agent, select Configure Docker access, then run the installer on this host. Manual setup uses VIGARA_DOCKER_ENABLED=true and VIGARA_DOCKER_HOST on the agent service."
 		case protocol.ErrCodeDockerDown:
 			return StateError, "Docker could not be reached on this host."
 		case protocol.ErrCodeNotFound:
 			return StateError, "That container no longer exists."
 		case protocol.ErrCodeTierInsufficient:
-			return StateError, "Container management is not enabled for this host. Enable it on the host (VIGIRA_DOCKER_MODE) and allow it in the device's enrollment."
+			return StateError, "Container management is not enabled for this host. Enable it on the host (VIGARA_DOCKER_MODE) and allow it in the device's enrollment."
 		case protocol.ErrCodeConflict, protocol.ErrCodeRecreateFailed, protocol.ErrCodePullFailed:
 			// Docker's own explanation, or which step failed and whether the original was restored.
 			return StateError, channelErr.Message

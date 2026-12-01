@@ -19,9 +19,9 @@ import (
 // preparation path. It never accepts a restore target from the environment:
 // both databases are created here with unique names and dropped on exit.
 func TestPostgreSQLRestoreDrill(t *testing.T) {
-	adminURL := os.Getenv("VIGIRA_POSTGRES_DRILL_URL")
+	adminURL := os.Getenv("VIGARA_POSTGRES_DRILL_URL")
 	if adminURL == "" {
-		t.Skip("set VIGIRA_POSTGRES_DRILL_URL to run the disposable PostgreSQL dump/restore drill")
+		t.Skip("set VIGARA_POSTGRES_DRILL_URL to run the disposable PostgreSQL dump/restore drill")
 	}
 
 	for _, tool := range []string{"pg_dump", "pg_restore"} {
@@ -44,20 +44,20 @@ func TestPostgreSQLRestoreDrill(t *testing.T) {
 	defer cancel()
 	adminConfig, err := pgx.ParseConfig(adminURL)
 	if err != nil {
-		t.Fatalf("parse VIGIRA_POSTGRES_DRILL_URL: %v", err)
+		t.Fatalf("parse VIGARA_POSTGRES_DRILL_URL: %v", err)
 	}
 	if adminConfig.Host == "" || len(strings.Split(adminConfig.Host, ",")) != 1 {
-		t.Fatal("VIGIRA_POSTGRES_DRILL_URL must use one explicit TCP host")
+		t.Fatal("VIGARA_POSTGRES_DRILL_URL must use one explicit TCP host")
 	}
 	parsedURL, err := url.Parse(adminURL)
 	if err != nil || (parsedURL.Scheme != "postgres" && parsedURL.Scheme != "postgresql") {
-		t.Fatal("VIGIRA_POSTGRES_DRILL_URL must be a postgres:// URL")
+		t.Fatal("VIGARA_POSTGRES_DRILL_URL must be a postgres:// URL")
 	}
 	if !isLoopbackHost(adminConfig.Host) || parsedURL.Query().Get("sslmode") != "disable" {
 		t.Fatal("the disposable drill requires a loopback host and explicit sslmode=disable")
 	}
 	if adminConfig.User == "" {
-		t.Fatal("VIGIRA_POSTGRES_DRILL_URL must specify a PostgreSQL user")
+		t.Fatal("VIGARA_POSTGRES_DRILL_URL must specify a PostgreSQL user")
 	}
 
 	adminConfig.Database = "postgres"

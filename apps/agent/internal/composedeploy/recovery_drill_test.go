@@ -20,8 +20,8 @@ import (
 
 // Opt-in: creates and removes only a unique disposable Compose project.
 func TestStandaloneRecoveryDockerDrill(t *testing.T) {
-	if runtime.GOOS != "linux" || os.Getenv("VIGIRA_TEST_RECOVERY_DOCKER") != "1" {
-		t.Skip("set VIGIRA_TEST_RECOVERY_DOCKER=1 on a Linux Docker test host")
+	if runtime.GOOS != "linux" || os.Getenv("VIGARA_TEST_RECOVERY_DOCKER") != "1" {
+		t.Skip("set VIGARA_TEST_RECOVERY_DOCKER=1 on a Linux Docker test host")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()

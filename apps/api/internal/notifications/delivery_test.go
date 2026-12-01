@@ -282,9 +282,9 @@ func assertInt(t *testing.T, p *pgxpool.Pool, q string, want int, args ...any) {
 
 func notificationTestPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	url := os.Getenv("VIGIRA_TEST_DATABASE_URL")
+	url := os.Getenv("VIGARA_TEST_DATABASE_URL")
 	if url == "" {
-		t.Skip("set VIGIRA_TEST_DATABASE_URL to run notification delivery integration tests")
+		t.Skip("set VIGARA_TEST_DATABASE_URL to run notification delivery integration tests")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()

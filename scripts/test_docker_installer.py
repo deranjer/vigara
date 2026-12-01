@@ -39,7 +39,7 @@ class DockerInstallerTests(unittest.TestCase):
                         installer.apply(settings, 'vigara-agent')
                     env = installed['/etc/vigara-agent/docker.env']
                     unit = installed['/etc/systemd/system/vigara-agent.service.d/60-docker.conf']
-                    self.assertIn(f'VIGIRA_DOCKER_FILES={files}\n', env)
+                    self.assertIn(f'VIGARA_DOCKER_FILES={files}\n', env)
                     if files != 'disabled':
                         self.assertIn(('sudo', '-u', 'root', 'python3', '-c', installer.PROBE, self.host), calls)
                         self.assertIn('User=root\n', unit)
@@ -55,7 +55,7 @@ class DockerInstallerTests(unittest.TestCase):
                         self.assertNotIn('ProtectSystem=false', unit)
 
     def test_mounted_file_reinstall_preserves_or_explicitly_revokes_access(self):
-        existing = {'/etc/vigara-agent/docker.env': 'VIGIRA_DOCKER_FILES=write\n'}
+        existing = {'/etc/vigara-agent/docker.env': 'VIGARA_DOCKER_FILES=write\n'}
         settings = {'mode': 'exec', 'host': self.host}
         with patch.object(installer.Path, 'exists', lambda p: str(p) in existing), \
              patch.object(installer.Path, 'read_text', lambda p: existing[str(p)]):
@@ -75,7 +75,7 @@ class DockerInstallerTests(unittest.TestCase):
                 run.assert_not_called()
 
     def test_reinstall_preserves_selected_owner_and_explicit_owner_overrides(self):
-        existing = {'/etc/vigara-agent/docker.env': 'VIGIRA_COMPOSE_OWNER=root\n'}
+        existing = {'/etc/vigara-agent/docker.env': 'VIGARA_COMPOSE_OWNER=root\n'}
         bootstrap = {'reinstall': True, 'docker': {'mode': 'deploy', 'host': 'http://127.0.0.1:2375', 'managedRoot': '/srv/stacks'}}
         with patch.object(installer.Path, 'exists', lambda p: str(p) in existing), \
              patch.object(installer.Path, 'read_text', lambda p: existing[str(p)]):
@@ -94,7 +94,7 @@ class DockerInstallerTests(unittest.TestCase):
                 installed[args[-1]] = Path(args[-2]).read_text()
         with patch.object(installer, 'run', side_effect=run):
             installer.apply(settings, 'vigara-agent')
-        self.assertIn(f'VIGIRA_COMPOSE_OWNER={owner}', installed['/etc/vigara-agent/docker.env'])
+        self.assertIn(f'VIGARA_COMPOSE_OWNER={owner}', installed['/etc/vigara-agent/docker.env'])
         self.assertIn(('sudo', '-u', account.pw_name, 'test', '-x', str(self.root)), calls)
         self.assertFalse(any('chown' in call for call in calls))
 
@@ -106,13 +106,13 @@ class DockerInstallerTests(unittest.TestCase):
                 run.assert_not_called()
 
     def test_reinstall_preserves_root_from_existing_environment_files(self):
-        existing = {'/etc/vigara-agent/compose.env': 'VIGIRA_COMPOSE_MANAGED_ROOT="/home/operator/stacks"\n',
-                    '/etc/vigara-agent/docker.env': 'VIGIRA_DOCKER_MODE=deploy\n'}
+        existing = {'/etc/vigara-agent/compose.env': 'VIGARA_COMPOSE_MANAGED_ROOT="/home/operator/stacks"\n',
+                    '/etc/vigara-agent/docker.env': 'VIGARA_DOCKER_MODE=deploy\n'}
         bootstrap = {'reinstall': True, 'docker': {'mode': 'deploy', 'host': 'http://127.0.0.1:2375'}}
         with patch.object(installer.Path, 'exists', lambda p: str(p) in existing), \
              patch.object(installer.Path, 'read_text', lambda p: existing[str(p)]):
             self.assertEqual(installer.load_settings(bootstrap)['managedRoot'], '/home/operator/stacks')
-            existing['/etc/vigara-agent/docker.env'] += 'VIGIRA_COMPOSE_MANAGED_ROOT="/srv/latest stacks"\n'
+            existing['/etc/vigara-agent/docker.env'] += 'VIGARA_COMPOSE_MANAGED_ROOT="/srv/latest stacks"\n'
             self.assertEqual(installer.load_settings(bootstrap)['managedRoot'], '/srv/latest stacks')
             bootstrap['docker']['managedRoot'] = '/srv/explicit'
             self.assertEqual(installer.load_settings(bootstrap)['managedRoot'], '/srv/explicit')
@@ -161,7 +161,7 @@ class DockerInstallerTests(unittest.TestCase):
             installer.apply(settings, 'vigara-agent')
         self.assertIn(('sudo', 'usermod', '-aG', 'docker', 'vigara-agent'), calls)
         self.assertTrue(any(call[:4] == ('sudo', '-u', 'vigara-agent', 'python3') for call in calls))
-        self.assertIn('VIGIRA_DOCKER_MODE=read', installed['/etc/vigara-agent/docker.env'])
+        self.assertIn('VIGARA_DOCKER_MODE=read', installed['/etc/vigara-agent/docker.env'])
         self.assertNotIn('User=root', installed['/etc/systemd/system/vigara-agent.service.d/60-docker.conf'])
 
     def test_probe_failure_does_not_install_settings(self):

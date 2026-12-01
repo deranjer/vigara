@@ -39,7 +39,7 @@ Limits compared with the web UI:
 ## Connecting
 
 Enter the server address on the sign-in screen. HTTPS is strongly recommended; plain HTTP works for trusted LANs and the
-app warns when it is used. If the server sets `VIGIRA_COOKIE_SECURE=true` it only works over HTTPS. Certificates that
+app warns when it is used. If the server sets `VIGARA_COOKIE_SECURE=true` it only works over HTTPS. Certificates that
 chain to a system or user-installed CA are accepted. The session cookie is stored in app-private preferences, excluded
 from Android backup and device transfer, and cleared on sign-out or when the server address changes.
 

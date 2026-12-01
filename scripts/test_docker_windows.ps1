@@ -4,7 +4,7 @@ Set-StrictMode -Version Latest
 foreach ($mode in @('read','manage','exec')) {
   $settings = [pscustomobject]@{mode=$mode;host='http://127.0.0.1:2375'}
   $environment = @(Get-DockerEnvironment $settings)
-  if ($environment -notcontains "VIGIRA_DOCKER_MODE=$mode" -or $environment -notcontains 'VIGIRA_DOCKER_ENABLED=true') { throw 'Incorrect service environment' }
+  if ($environment -notcontains "VIGARA_DOCKER_MODE=$mode" -or $environment -notcontains 'VIGARA_DOCKER_ENABLED=true') { throw 'Incorrect service environment' }
 }
 if (@(Get-DockerEnvironment $null).Count -ne 0) { throw 'Omitted settings must not change the service environment' }
 foreach ($settings in @(

@@ -16,13 +16,13 @@ For manual configuration, add one of these settings to the agent service's envir
 
 ```ini
 # Browse and download text; editing disabled.
-VIGIRA_DOCKER_FILES=read
+VIGARA_DOCKER_FILES=read
 
 # Or allow text edits with a backup before every save.
-# VIGIRA_DOCKER_FILES=write
+# VIGARA_DOCKER_FILES=write
 ```
 
-An unset variable or `VIGIRA_DOCKER_FILES=disabled` disables all mount file methods. It does not change the existing Docker management tier. Agent Docker configuration still needs `VIGIRA_DOCKER_ENABLED=true`, `VIGIRA_DOCKER_HOST=unix:///var/run/docker.sock` (or the actual local socket) and `VIGIRA_DOCKER_MODE=exec` or `deploy`. Keep these settings on the host service, rather than the central Vigara server. The installer preserves the mounted file permission from its Docker environment file on reinstall when requested; preserve other custom service settings separately.
+An unset variable or `VIGARA_DOCKER_FILES=disabled` disables all mount file methods. It does not change the existing Docker management tier. Agent Docker configuration still needs `VIGARA_DOCKER_ENABLED=true`, `VIGARA_DOCKER_HOST=unix:///var/run/docker.sock` (or the actual local socket) and `VIGARA_DOCKER_MODE=exec` or `deploy`. Keep these settings on the host service, rather than the central Vigara server. The installer preserves the mounted file permission from its Docker environment file on reinstall when requested; preserve other custom service settings separately.
 
 ## Supported storage
 
@@ -32,7 +32,7 @@ An unset variable or `VIGIRA_DOCKER_FILES=disabled` disables all mount file meth
 
 Docker Desktop, Windows hosts, remote daemons, volume plugins, local volumes with driver options (such as NFS), volume subpaths, symlinks and special files are unsupported. The agent resolves the selected container mount or volume through Docker on every request. Clients cannot supply host source paths; filesystem operations stay within that storage using `os.Root`.
 
-File editing is a separate host permission. A mount marked read-only **inside the container** may still be edited by an administrator through the native host agent when `VIGIRA_DOCKER_FILES=write` is enabled and the host filesystem permits writes.
+File editing is a separate host permission. A mount marked read-only **inside the container** may still be edited by an administrator through the native host agent when `VIGARA_DOCKER_FILES=write` is enabled and the host filesystem permits writes.
 
 ## Saving and recovery
 
@@ -40,7 +40,7 @@ Saving requires the version returned when opening the file. If its contents, ide
 
 The agent writes through the existing file descriptor and truncates to the new length, preserving its inode, ownership and ordinary permissions. This keeps single-file bind mounts attached to the updated file. The write is not an atomic file replacement: a simultaneous reader can observe a partially written configuration, and interrupted writes can need recovery. Services that require a controlled reload should be reloaded after a successful save.
 
-Before writing, the agent saves the exact previous bytes outside application storage. It keeps **one previous version per source and relative path** in `/var/lib/vigira-agent/mount-file-backups`. Set `VIGIRA_DOCKER_FILES_BACKUP_DIR` to an absolute private directory to override this location. The directory must be accessible only to its owner (mode `0700`), and backup files use mode `0600`. A backup failure leaves the original untouched. Backups are plaintext and should remain in this protected host directory; they are not sent to Git or the central server.
+Before writing, the agent saves the exact previous bytes outside application storage. It keeps **one previous version per source and relative path** in `/var/lib/vigira-agent/mount-file-backups`. Set `VIGARA_DOCKER_FILES_BACKUP_DIR` to an absolute private directory to override this location. The directory must be accessible only to its owner (mode `0700`), and backup files use mode `0600`. A backup failure leaves the original untouched. Backups are plaintext and should remain in this protected host directory; they are not sent to Git or the central server.
 
 Backup filenames are the lowercase SHA-256 of the exact Docker-inspected source path, a NUL byte, and the mount-relative file path, followed by `.bak`. For a single-file bind, the browser sends its basename as that relative path. Recovery is a host operation: identify the backup from that source/path, review it and copy its bytes back to the original file in place. There is no restore button in this first version. The agent attempts to restore the previous bytes after a failed write, while retaining the backup if the filesystem refuses restoration.
 

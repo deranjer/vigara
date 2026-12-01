@@ -221,7 +221,7 @@ func (s *Service) Read(ctx context.Context, p protocol.DockerFileParams) (protoc
 func (s *Service) Write(ctx context.Context, p protocol.DockerFileParams) (protocol.DockerFileResult, error) {
 	var result protocol.DockerFileResult
 	if !s.Writable {
-		return result, failure("File editing is disabled on this host. Set VIGIRA_DOCKER_FILES=write on the agent service to enable it.")
+		return result, failure("File editing is disabled on this host. Set VIGARA_DOCKER_FILES=write on the agent service to enable it.")
 	}
 	if p.Version == "" || len(p.Content) > protocol.MaxDockerFileBytes || !utf8.ValidString(p.Content) || strings.IndexByte(p.Content, 0) >= 0 {
 		return result, failure("Saving requires the opened file version and UTF-8 text up to 64 KiB.")

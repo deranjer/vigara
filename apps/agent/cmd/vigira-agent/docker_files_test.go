@@ -24,9 +24,9 @@ func TestMountFilesRequireLocalOptInAndExecTier(t *testing.T) {
 		{"write", "unix:///var/run/docker.sock", true, runtime.GOOS == "linux"},
 	} {
 		t.Run(test.mode+test.endpoint, func(t *testing.T) {
-			t.Setenv("VIGIRA_DOCKER_ENABLED", "true")
-			t.Setenv("VIGIRA_DOCKER_HOST", test.endpoint)
-			t.Setenv("VIGIRA_DOCKER_FILES", test.mode)
+			t.Setenv("VIGARA_DOCKER_ENABLED", "true")
+			t.Setenv("VIGARA_DOCKER_HOST", test.endpoint)
+			t.Setenv("VIGARA_DOCKER_FILES", test.mode)
 			capabilities := func() []string {
 				if test.exec {
 					return []string{protocol.CapabilityDockerManage, protocol.CapabilityDockerExec}

@@ -20,9 +20,9 @@ import (
 )
 
 func TestManagedBackupBrowserWithRealRepository(t *testing.T) {
-	exe := os.Getenv("VIGIRA_RESTIC_EXECUTABLE")
+	exe := os.Getenv("VIGARA_RESTIC_EXECUTABLE")
 	if exe == "" {
-		t.Skip("set VIGIRA_RESTIC_EXECUTABLE for HTTP browser/download integration")
+		t.Skip("set VIGARA_RESTIC_EXECUTABLE for HTTP browser/download integration")
 	}
 	pool, sessions := agentTestService(t)
 	ctx := context.Background()

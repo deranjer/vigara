@@ -21,7 +21,7 @@ type discordMentions struct {
 func newDiscordTarget(rawURL string, client *http.Client) (Target, error) {
 	endpoint, err := discordEndpoint(rawURL)
 	if err != nil {
-		return Target{}, errors.New("VIGIRA_DISCORD_WEBHOOK_URL must be an HTTPS discord.com webhook URL")
+		return Target{}, errors.New("VIGARA_DISCORD_WEBHOOK_URL must be an HTTPS discord.com webhook URL")
 	}
 	if client == nil {
 		client = newHTTPClient()

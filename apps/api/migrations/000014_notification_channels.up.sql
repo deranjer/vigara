@@ -1,7 +1,7 @@
 -- Channels added in Settings > Notifications. Each is a delivery destination;
 -- removing the destination removes the channel and its deliveries. sealed is
 -- the channel's settings (URL, topic, token or webhook), encrypted with
--- VIGIRA_NOTIFICATION_MASTER_KEY and bound to the channel ID.
+-- VIGARA_NOTIFICATION_MASTER_KEY and bound to the channel ID.
 CREATE TABLE notification_channels (
  id text PRIMARY KEY REFERENCES notification_destinations(id) ON DELETE CASCADE,
  kind text NOT NULL CHECK (kind IN ('ntfy','gotify','discord')),

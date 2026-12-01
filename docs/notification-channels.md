@@ -7,7 +7,7 @@ Vigira can deliver alert transitions to ntfy, Gotify, Discord and phones running
 Channel tokens and webhook URLs are stored encrypted (AES-256-GCM) with a key the server reads from its environment. Without it, channels cannot be added or edited, and the page says so.
 
 ```dotenv
-VIGIRA_NOTIFICATION_MASTER_KEY=<output of: openssl rand -base64 32>
+VIGARA_NOTIFICATION_MASTER_KEY=<output of: openssl rand -base64 32>
 ```
 
 Keep the key with your other server secrets and back it up: a database restored without the same key keeps its channels, but they cannot send until each one is edited and its token entered again.
@@ -18,15 +18,15 @@ Earlier versions configured channels with the environment variables below. On th
 
 | Channel | Variables |
 | --- | --- |
-| ntfy | `VIGIRA_NTFY_URL`, `VIGIRA_NTFY_TOPIC`, optional `VIGIRA_NTFY_TOKEN` |
-| Gotify | `VIGIRA_GOTIFY_URL`, `VIGIRA_GOTIFY_TOKEN` |
-| Discord | `VIGIRA_DISCORD_WEBHOOK_URL` |
+| ntfy | `VIGARA_NTFY_URL`, `VIGARA_NTFY_TOPIC`, optional `VIGARA_NTFY_TOKEN` |
+| Gotify | `VIGARA_GOTIFY_URL`, `VIGARA_GOTIFY_TOKEN` |
+| Discord | `VIGARA_DISCORD_WEBHOOK_URL` |
 
 ## ntfy
 
 Enter the ntfy server's base URL and a topic. A token is optional and is sent as a Bearer token for servers that require access control. On the public ntfy.sh anyone who knows a topic can read it, so pick a name that is hard to guess.
 
-Critical alerts are sent at priority 5, warnings at 4, cleared alerts at 2. When `VIGIRA_PUBLIC_URL` is set, tapping a notification opens Alerts, and firing alerts carry **Acknowledge** and **Mute 24 h** buttons. Each button is a signed link for that one alert and action; it works without signing in and expires after seven days.
+Critical alerts are sent at priority 5, warnings at 4, cleared alerts at 2. When `VIGARA_PUBLIC_URL` is set, tapping a notification opens Alerts, and firing alerts carry **Acknowledge** and **Mute 24 h** buttons. Each button is a signed link for that one alert and action; it works without signing in and expires after seven days.
 
 ## Gotify
 
@@ -46,13 +46,13 @@ Phones running the Vigara app receive alerts as notifications through [UnifiedPu
 
 Each alert is encrypted on the Vigara server for the phone (RFC 8291, `aes128gcm`) before it is posted to the push endpoint (RFC 8030), so the push app and its server, for example the public ntfy.sh, only relay ciphertext. Critical alerts are sent with high urgency. On the phone, alerts land in three Android notification categories (Critical alerts, Warnings, Cleared alerts) whose sound and importance can be changed in Android settings; a cleared alert replaces its firing notification, and tapping one opens Alerts.
 
-The channel sends each alert to every registered phone and counts as delivered when at least one phone took it. A phone whose push app no longer knows the endpoint (HTTP 404 or 410) is removed. Signing out of the app, or turning notifications off, removes the phone. Pushes are signed with the server's VAPID key (RFC 8292), which Vigara creates on first start and keeps in the database; the app registers with its public key, so push apps that require one work and push servers that bind endpoints to it accept only this server's pushes. The contact sent with the key is `VIGIRA_VAPID_SUBJECT` (a `mailto:` address or `https:` URL) when set, else `VIGIRA_PUBLIC_URL` when it is `https:`, else `mailto:vigara@localhost`.
+The channel sends each alert to every registered phone and counts as delivered when at least one phone took it. A phone whose push app no longer knows the endpoint (HTTP 404 or 410) is removed. Signing out of the app, or turning notifications off, removes the phone. Pushes are signed with the server's VAPID key (RFC 8292), which Vigara creates on first start and keeps in the database; the app registers with its public key, so push apps that require one work and push servers that bind endpoints to it accept only this server's pushes. The contact sent with the key is `VIGARA_VAPID_SUBJECT` (a `mailto:` address or `https:` URL) when set, else `VIGARA_PUBLIC_URL` when it is `https:`, else `mailto:vigara@localhost`.
 
 The server posts to whatever HTTP or HTTPS endpoint the push app hands out, which can be a LAN address for a self-hosted ntfy. Endpoints are only accepted from signed-in users.
 
 ## Routing and quiet hours
 
-Settings › Notifications lists the configured channels, sends a test message, and sets which alerts each channel receives (critical, warning, cleared) and the daily quiet hours. During quiet hours, warnings and cleared alerts wait until quiet hours end; critical alerts always notify. A held alert that has since cleared or refired is dropped instead of being sent late, and so is the "cleared" for a firing quiet hours held back. Alerts muted from the inbox are never sent. Only administrators can change these settings.
+Settings ï¿½ Notifications lists the configured channels, sends a test message, and sets which alerts each channel receives (critical, warning, cleared) and the daily quiet hours. During quiet hours, warnings and cleared alerts wait until quiet hours end; critical alerts always notify. A held alert that has since cleared or refired is dropped instead of being sent late, and so is the "cleared" for a firing quiet hours held back. Alerts muted from the inbox are never sent. Only administrators can change these settings.
 
 ## Delivery behavior
 

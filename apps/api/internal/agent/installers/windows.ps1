@@ -158,7 +158,7 @@ try {
     $properties = Get-ItemProperty -LiteralPath $key
     $environment = @()
     if ($properties.PSObject.Properties.Name -contains 'Environment') {
-      $environment = @($properties.Environment | Where-Object { $_ -notmatch '^VIGIRA_DOCKER_(ENABLED|HOST|MODE)=' })
+      $environment = @($properties.Environment | Where-Object { $_ -notmatch '^VIGARA_DOCKER_(ENABLED|HOST|MODE)=' })
     }
     New-ItemProperty -LiteralPath $key -Name Environment -PropertyType MultiString -Value @($environment + $dockerEnvironment) -Force | Out-Null
   }

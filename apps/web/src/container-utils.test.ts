@@ -104,7 +104,7 @@ describe('container actions', () => {
     expect(canManage('', 'manage')).toBe(false)
     expect(manageBlocker('admin', 'manage')).toBeNull()
     expect(manageBlocker('viewer', 'manage')).toContain('view')
-    expect(manageBlocker('operator', 'read')).toContain('VIGIRA_DOCKER_MODE')
+    expect(manageBlocker('operator', 'read')).toContain('VIGARA_DOCKER_MODE')
   })
 
   it('asks for confirmation only on destructive actions', () => {

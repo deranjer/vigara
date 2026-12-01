@@ -13,10 +13,10 @@ import (
 )
 
 func TestManagedResticRoundTrip(t *testing.T) {
-	if os.Getenv("VIGIRA_RESTIC_DRILL") != "1" {
-		t.Skip("set VIGIRA_RESTIC_DRILL=1 for real Restic provisioning and downloads")
+	if os.Getenv("VIGARA_RESTIC_DRILL") != "1" {
+		t.Skip("set VIGARA_RESTIC_DRILL=1 for real Restic provisioning and downloads")
 	}
-	exe := os.Getenv("VIGIRA_RESTIC_EXECUTABLE")
+	exe := os.Getenv("VIGARA_RESTIC_EXECUTABLE")
 	if exe == "" {
 		exe = "restic"
 	}
