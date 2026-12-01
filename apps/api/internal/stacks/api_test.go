@@ -169,12 +169,35 @@ func TestSaveDeployPinnedRevisionAndRecoverUnknown(t *testing.T) {
 		return w
 	}
 	s.Commit = initial.Commit
+	if w := call("PUT", "/api/stacks/demo/draft", draft{Base: s.Commit, Files: s.Files}); w.Code != 200 {
+		t.Fatalf("store matching files: %d %s", w.Code, w.Body)
+	}
+	assertDraftVisibility := func(want bool, version int64) {
+		t.Helper()
+		var listing struct {
+			Stacks []struct {
+				ID    string
+				Draft bool
+			}
+		}
+		w := call("GET", "/api/stacks", nil)
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &listing) != nil || len(listing.Stacks) != 1 || listing.Stacks[0].ID != "demo" || listing.Stacks[0].Draft != want {
+			t.Fatalf("list draft visibility: %d %s", w.Code, w.Body)
+		}
+		var detail struct{ Draft draft }
+		w = call("GET", "/api/stacks/demo", nil)
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &detail) != nil || (detail.Draft.Files != nil) != want || detail.Draft.Version != version {
+			t.Fatalf("detail draft visibility or version: %d %s", w.Code, w.Body)
+		}
+	}
+	assertDraftVisibility(false, 1)
 	s.Files["compose.yaml"] = "services:\n  web:\n    image: nginx:stable\n"
-	w := call("PUT", "/api/stacks/demo/draft", draft{Base: s.Commit, Files: s.Files})
+	w := call("PUT", "/api/stacks/demo/draft", draft{Base: s.Commit, Files: s.Files, Version: 1})
 	if w.Code != 200 {
 		t.Fatalf("draft %d %s", w.Code, w.Body)
 	}
-	w = call("POST", "/api/stacks/demo/save", map[string]int{"version": 1})
+	assertDraftVisibility(true, 2)
+	w = call("POST", "/api/stacks/demo/save", map[string]int{"version": 2})
 	if w.Code != 200 {
 		t.Fatalf("save %d %s", w.Code, w.Body)
 	}
@@ -186,6 +209,7 @@ func TestSaveDeployPinnedRevisionAndRecoverUnknown(t *testing.T) {
 	if w = call("POST", "/api/stacks/demo/plan", map[string]any{"commit": saved.Commit}); w.Code != 200 {
 		t.Fatalf("preview %d %s", w.Code, w.Body)
 	}
+	assertDraftVisibility(false, 0)
 	w = call("POST", "/api/stacks/demo/deploy", map[string]any{"commit": saved.Commit, "token": strings.Repeat("d", 64), "pull": true, "recreate": true})
 	if w.Code != 202 {
 		t.Fatalf("deploy %d %s", w.Code, w.Body)
@@ -289,6 +313,29 @@ func testPool(t *testing.T) *pgxpool.Pool {
 	t.Cleanup(pool.Close)
 	return pool
 }
+func TestDraftHasChanges(t *testing.T) {
+	saved := stack.Snapshot{Files: map[string]string{"compose.yaml": "services: {}\n", "extra.yaml": ""}}
+	for _, tc := range []struct {
+		name  string
+		draft draft
+		want  bool
+	}{
+		{name: "missing"},
+		{name: "matching", draft: draft{Files: map[string]string{"extra.yaml": "", "compose.yaml": "services: {}\n"}}},
+		{name: "removed empty file", draft: draft{Files: map[string]string{"compose.yaml": "services: {}\n"}}, want: true},
+		{name: "edited content", draft: draft{Files: map[string]string{"compose.yaml": "services: {}", "extra.yaml": ""}}, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.draft.hasChanges(saved); got != tc.want {
+				t.Errorf("hasChanges = %t, want %t", got, tc.want)
+			}
+		})
+	}
+	if !(draft{Files: map[string]string{}}).hasChanges(stack.Snapshot{}) {
+		t.Error("new stack should retain its stored draft")
+	}
+}
+
 func TestDraftPersistenceAndOptimisticConcurrency(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
