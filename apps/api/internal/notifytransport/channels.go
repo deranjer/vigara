@@ -104,27 +104,27 @@ func EnvChannels(getenv func(string) string) ([]EnvChannel, error) {
 	ntfy := ChannelConfig{URL: strings.TrimSpace(getenv(NtfyURLVar)), Topic: strings.TrimSpace(getenv(NtfyTopicVar)), Token: getenv(NtfyTokenVar)}
 	if ntfy != (ChannelConfig{}) {
 		if ntfy.URL == "" || ntfy.Topic == "" {
-			return nil, errors.New("ntfy requires both VIGIRA_NTFY_URL and VIGIRA_NTFY_TOPIC")
+			return nil, errors.New("ntfy requires both VIGARA_NTFY_URL and VIGARA_NTFY_TOPIC")
 		}
 		if err := ValidateChannel(KindNtfy, ntfy); err != nil {
-			return nil, errors.New("VIGIRA_NTFY_*: " + err.Error())
+			return nil, errors.New("VIGARA_NTFY_*: " + err.Error())
 		}
 		out = append(out, EnvChannel{ID: NtfyTargetID, Kind: KindNtfy, Config: ntfy})
 	}
 	gotify := ChannelConfig{URL: strings.TrimSpace(getenv(GotifyURLVar)), Token: getenv(GotifyTokenVar)}
 	if gotify != (ChannelConfig{}) {
 		if gotify.URL == "" || gotify.Token == "" {
-			return nil, errors.New("Gotify requires both VIGIRA_GOTIFY_URL and VIGIRA_GOTIFY_TOKEN")
+			return nil, errors.New("Gotify requires both VIGARA_GOTIFY_URL and VIGARA_GOTIFY_TOKEN")
 		}
 		if err := ValidateChannel(KindGotify, gotify); err != nil {
-			return nil, errors.New("VIGIRA_GOTIFY_*: " + err.Error())
+			return nil, errors.New("VIGARA_GOTIFY_*: " + err.Error())
 		}
 		out = append(out, EnvChannel{ID: GotifyTargetID, Kind: KindGotify, Config: gotify})
 	}
 	if discord := strings.TrimSpace(getenv(DiscordWebhookURLVar)); discord != "" {
 		c := ChannelConfig{WebhookURL: discord}
 		if err := ValidateChannel(KindDiscord, c); err != nil {
-			return nil, errors.New("VIGIRA_DISCORD_WEBHOOK_URL: " + err.Error())
+			return nil, errors.New("VIGARA_DISCORD_WEBHOOK_URL: " + err.Error())
 		}
 		out = append(out, EnvChannel{ID: DiscordTargetID, Kind: KindDiscord, Config: c})
 	}

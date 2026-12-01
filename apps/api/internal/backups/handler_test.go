@@ -58,9 +58,9 @@ func TestValidateAndDSTSchedule(t *testing.T) {
 
 func backupTestDB(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	dsn := os.Getenv("VIGIRA_TEST_DATABASE_URL")
+	dsn := os.Getenv("VIGARA_TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("set VIGIRA_TEST_DATABASE_URL for PostgreSQL integration tests")
+		t.Skip("set VIGARA_TEST_DATABASE_URL for PostgreSQL integration tests")
 	}
 	ctx := context.Background()
 	admin, e := pgx.Connect(ctx, dsn)

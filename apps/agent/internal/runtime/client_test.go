@@ -285,8 +285,8 @@ func TestDockerTierCapabilitiesRequireLocalOptIn(t *testing.T) {
 		{"true", "deploy", []string{"docker.manage", "docker.exec", "docker.deploy"}},
 		{"true", "bogus", nil},
 	} {
-		t.Setenv("VIGIRA_DOCKER_ENABLED", tc.enabled)
-		t.Setenv("VIGIRA_DOCKER_MODE", tc.mode)
+		t.Setenv("VIGARA_DOCKER_ENABLED", tc.enabled)
+		t.Setenv("VIGARA_DOCKER_MODE", tc.mode)
 		got := c.capabilities()
 		if strings.Join(got, ",") != strings.Join(tc.want, ",") {
 			t.Errorf("enabled=%q mode=%q capabilities = %v, want %v", tc.enabled, tc.mode, got, tc.want)
@@ -295,8 +295,8 @@ func TestDockerTierCapabilitiesRequireLocalOptIn(t *testing.T) {
 }
 
 func TestDockerTiersAreDroppedWhenTheServerRejectsThemAsOutOfScope(t *testing.T) {
-	t.Setenv("VIGIRA_DOCKER_ENABLED", "true")
-	t.Setenv("VIGIRA_DOCKER_MODE", "manage")
+	t.Setenv("VIGARA_DOCKER_ENABLED", "true")
+	t.Setenv("VIGARA_DOCKER_MODE", "manage")
 	var polls [][]string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

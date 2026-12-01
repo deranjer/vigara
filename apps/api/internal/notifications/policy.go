@@ -19,7 +19,7 @@ var (
 	publicURL string
 )
 
-// Configure sets the address notifications link back to (VIGIRA_PUBLIC_URL).
+// Configure sets the address notifications link back to (VIGARA_PUBLIC_URL).
 // Without it, notifications carry no tap target or action buttons.
 func Configure(url string) {
 	publicMu.Lock()

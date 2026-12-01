@@ -255,9 +255,9 @@ func seedAndroidAgent(t *testing.T, pool *pgxpool.Pool, agentID, credential stri
 
 func testPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	dsn := os.Getenv("VIGIRA_TEST_DATABASE_URL")
+	dsn := os.Getenv("VIGARA_TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("VIGIRA_TEST_DATABASE_URL is not configured")
+		t.Skip("VIGARA_TEST_DATABASE_URL is not configured")
 	}
 	ctx := context.Background()
 	bootstrap, err := pgxpool.New(ctx, dsn)

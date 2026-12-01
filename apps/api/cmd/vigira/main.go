@@ -38,7 +38,6 @@ import (
 	"github.com/deranjer/vigara/apps/api/internal/stacks"
 	"github.com/deranjer/vigara/apps/api/internal/telemetry"
 	"github.com/deranjer/vigara/apps/api/migrations"
-	"github.com/deranjer/vigara/internal/envcompat"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -52,7 +51,6 @@ var version = "dev"
 var revision = ""
 
 func main() {
-	envcompat.ApplyAliases()
 	if len(os.Args) > 1 {
 		if os.Args[1] != "host-agent-bundle" {
 			os.Stderr.WriteString("Usage: vigara [host-agent-bundle OPTIONS]\n")
@@ -106,7 +104,7 @@ func main() {
 	}
 	// The Android channel is always on; it sends to the phones signed in to the Vigara app.
 	vapidCtx, cancelVAPID := context.WithTimeout(context.Background(), 5*time.Second)
-	vapid, err := notifications.LoadVAPID(vapidCtx, database.Pool, notifications.VAPIDSubject(os.Getenv("VIGIRA_VAPID_SUBJECT"), os.Getenv("VIGIRA_PUBLIC_URL")))
+	vapid, err := notifications.LoadVAPID(vapidCtx, database.Pool, notifications.VAPIDSubject(os.Getenv("VIGARA_VAPID_SUBJECT"), os.Getenv("VIGARA_PUBLIC_URL")))
 	cancelVAPID()
 	if err != nil {
 		logger.Error("push key initialization failed", "error", "vapid_initialization_failed")
@@ -141,7 +139,7 @@ func main() {
 	}
 	alertsMux := http.NewServeMux()
 	alerts.NewHandler(database.Pool, authService).Register(alertsMux)
-	notifications.Configure(os.Getenv("VIGIRA_PUBLIC_URL"))
+	notifications.Configure(os.Getenv("VIGARA_PUBLIC_URL"))
 	notificationHandler := notifications.NewHandler(database.Pool, authService, destinations)
 	notificationHandler.SetVAPID(vapid)
 	notificationHandler.SetRegistry(notificationRegistry)
@@ -150,7 +148,7 @@ func main() {
 	notificationHandler.Register(notificationMux)
 	backupMux := http.NewServeMux()
 	backups.NewHandler(database.Pool, authService).Register(backupMux)
-	managedBackups, err := backups.NewManager(database.Pool, os.Getenv("VIGIRA_BACKUP_MASTER_KEY"), os.Getenv("VIGIRA_RESTIC_EXECUTABLE"))
+	managedBackups, err := backups.NewManager(database.Pool, os.Getenv("VIGARA_BACKUP_MASTER_KEY"), os.Getenv("VIGARA_RESTIC_EXECUTABLE"))
 	if err != nil {
 		logger.Error("invalid managed backup configuration", "error", err)
 		os.Exit(1)
@@ -159,9 +157,9 @@ func main() {
 	agentMux := http.NewServeMux()
 	agentHandler := agent.NewHandler(database.Pool, authService)
 	agentHandler.ConfigureManagedBackups(managedBackups)
-	agentHandler.ConfigureDownloads("", os.Getenv("VIGIRA_AGENT_RELEASE_DIR"))
-	allowInsecureAgentHTTP := os.Getenv("VIGIRA_ALLOW_INSECURE_AGENT_HTTP") == "true"
-	for _, rejected := range agentHandler.ConfigureServerURLs(os.Getenv("VIGIRA_PUBLIC_URL"), splitList(os.Getenv("VIGIRA_PUBLIC_URLS")), allowInsecureAgentHTTP) {
+	agentHandler.ConfigureDownloads("", os.Getenv("VIGARA_AGENT_RELEASE_DIR"))
+	allowInsecureAgentHTTP := os.Getenv("VIGARA_ALLOW_INSECURE_AGENT_HTTP") == "true"
+	for _, rejected := range agentHandler.ConfigureServerURLs(os.Getenv("VIGARA_PUBLIC_URL"), splitList(os.Getenv("VIGARA_PUBLIC_URLS")), allowInsecureAgentHTTP) {
 		logger.Warn("ignoring agent server URL", "reason", rejected.Error())
 	}
 	if allowInsecureAgentHTTP {
@@ -196,12 +194,12 @@ func main() {
 		os.Exit(1)
 	}
 	stackMux := http.NewServeMux()
-	githubClient, err := githubapp.New(os.Getenv("VIGIRA_GITHUB_APP_MASTER_KEY"))
+	githubClient, err := githubapp.New(os.Getenv("VIGARA_GITHUB_APP_MASTER_KEY"))
 	if err != nil {
 		logger.Error("invalid GitHub App configuration", "error", err)
 		os.Exit(1)
 	}
-	stackAPI := stacks.Register(stackMux, stacks.Config{Agents: channelHub.Agents, GitHub: githubClient, PublicURL: os.Getenv("VIGIRA_PUBLIC_URL"), Repository: stackRepository, Targets: stackTargets, SOPS: os.Getenv("VIGIRA_SOPS_BINARY"), CentralAgeIdentity: os.Getenv("VIGIRA_COMPOSE_EDITOR_AGE_IDENTITY"), Pool: database.Pool, Hub: channelHub, Authz: authService, Audit: auditRecorder})
+	stackAPI := stacks.Register(stackMux, stacks.Config{Agents: channelHub.Agents, GitHub: githubClient, PublicURL: os.Getenv("VIGARA_PUBLIC_URL"), Repository: stackRepository, Targets: stackTargets, SOPS: os.Getenv("VIGARA_SOPS_BINARY"), CentralAgeIdentity: os.Getenv("VIGARA_COMPOSE_EDITOR_AGE_IDENTITY"), Pool: database.Pool, Hub: channelHub, Authz: authService, Audit: auditRecorder})
 	adminMux := http.NewServeMux()
 	authService.RegisterAdmin(adminMux, auditRecorder)
 	androidBackupMux := http.NewServeMux()
@@ -231,7 +229,7 @@ func main() {
 			}
 		}
 	}
-	if err := agentHandler.ConfigureReleaseSync(os.Getenv("VIGIRA_AGENT_RELEASE_CACHE"), os.Getenv("VIGIRA_AGENT_RELEASE_TAG"), revision); err != nil {
+	if err := agentHandler.ConfigureReleaseSync(os.Getenv("VIGARA_AGENT_RELEASE_CACHE"), os.Getenv("VIGARA_AGENT_RELEASE_TAG"), revision); err != nil {
 		logger.Warn("automatic agent release downloads disabled", "reason", err.Error())
 	}
 	router.Use(auth.NewAttemptLimiter().Middleware)

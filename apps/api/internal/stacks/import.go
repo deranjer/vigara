@@ -29,7 +29,7 @@ type importRequest struct {
 }
 
 func importKeyDirectory(c Config) string {
-	dir := os.Getenv("VIGIRA_STACK_GIT_DIR")
+	dir := os.Getenv("VIGARA_STACK_GIT_DIR")
 	if c.Repository != nil {
 		dir = c.Repository.Directory
 	}

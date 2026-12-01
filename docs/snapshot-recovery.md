@@ -4,7 +4,7 @@ For authenticated web snapshot browsing and downloads from server-accessible
 repositories, see [Managed device backups](managed-backups.md). This guide covers
 the separate local recovery CLI.
 
-`vigira-restic` is a local operator command for inspecting and recovering file snapshots from the agent's configured local Restic profiles. It uses the same private agent config as `vigira-agent` (`--config PATH`, `VIGIRA_AGENT_CONFIG`, or the normal per-user config file). A profile must be enabled and configured locally. The server cannot supply a repository, source path, credential, executable, or restore destination to this command.
+`vigira-restic` is a local operator command for inspecting and recovering file snapshots from the agent's configured local Restic profiles. It uses the same private agent config as `vigira-agent` (`--config PATH`, `VIGARA_AGENT_CONFIG`, or the normal per-user config file). A profile must be enabled and configured locally. The server cannot supply a repository, source path, credential, executable, or restore destination to this command.
 
 Build it with `go build -o vigira-restic ./apps/agent/cmd/vigira-restic`. Select a profile explicitly for every operation:
 
@@ -32,8 +32,8 @@ The unit tests use a fake process; this opt-in drill exercises the managed runne
 $repo = (Resolve-Path '.').Path
 docker build -f internal/restic/testdata/Dockerfile.integration -t vigira-restic-drill .
 if ($LASTEXITCODE -ne 0) { throw 'Could not build the Restic drill image' }
-docker run --rm --mount "type=bind,source=$repo,target=/src,readonly" --workdir /src -e VIGIRA_RESTIC_DRILL=1 vigira-restic-drill go test ./internal/restic -run '^TestResticRecoveryDrill$' -count=1 -v
+docker run --rm --mount "type=bind,source=$repo,target=/src,readonly" --workdir /src -e VIGARA_RESTIC_DRILL=1 vigira-restic-drill go test ./internal/restic -run '^TestResticRecoveryDrill$' -count=1 -v
 if ($LASTEXITCODE -ne 0) { throw 'Restic recovery drill failed' }
 ```
 
-The drill initializes a new encrypted repository, creates two snapshots from a disposable fixture, lists and browses the first snapshot, checks the repository, restores that explicit snapshot to a new empty directory, and compares the restored file contents. It then requests a keep-last-one retention plan and confirms that both snapshots remain. The repository, restore, and fixture are created under the test's temporary directory and removed when it exits. The test never invokes retention apply, prune, or any operation against an operator profile. Docker and access to the pinned image are required; to run it outside Docker, install Restic `0.19.1` and set `VIGIRA_RESTIC_DRILL=1` when running the same focused Go test.
+The drill initializes a new encrypted repository, creates two snapshots from a disposable fixture, lists and browses the first snapshot, checks the repository, restores that explicit snapshot to a new empty directory, and compares the restored file contents. It then requests a keep-last-one retention plan and confirms that both snapshots remain. The repository, restore, and fixture are created under the test's temporary directory and removed when it exits. The test never invokes retention apply, prune, or any operation against an operator profile. Docker and access to the pinned image are required; to run it outside Docker, install Restic `0.19.1` and set `VIGARA_RESTIC_DRILL=1` when running the same focused Go test.

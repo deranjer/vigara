@@ -54,11 +54,11 @@ type Collector struct {
 
 func New() *Collector {
 	c := &Collector{}
-	if strings.EqualFold(strings.TrimSpace(os.Getenv("VIGIRA_DOCKER_ENABLED")), "true") {
-		c.docker, c.dockerConfigError = dockercollector.New(dockercollector.Config{Enabled: true, Host: strings.TrimSpace(os.Getenv("VIGIRA_DOCKER_HOST"))})
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("VIGARA_DOCKER_ENABLED")), "true") {
+		c.docker, c.dockerConfigError = dockercollector.New(dockercollector.Config{Enabled: true, Host: strings.TrimSpace(os.Getenv("VIGARA_DOCKER_HOST"))})
 	}
-	if strings.TrimSpace(os.Getenv("VIGIRA_SYNOLOGY_SNMP_TARGET")) != "" {
-		c.synology, c.synologyConfigError = synology.New(synology.Config{Enabled: true, Target: os.Getenv("VIGIRA_SYNOLOGY_SNMP_TARGET"), Community: os.Getenv("VIGIRA_SYNOLOGY_SNMP_COMMUNITY")})
+	if strings.TrimSpace(os.Getenv("VIGARA_SYNOLOGY_SNMP_TARGET")) != "" {
+		c.synology, c.synologyConfigError = synology.New(synology.Config{Enabled: true, Target: os.Getenv("VIGARA_SYNOLOGY_SNMP_TARGET"), Community: os.Getenv("VIGARA_SYNOLOGY_SNMP_COMMUNITY")})
 	}
 	return c
 }
@@ -184,7 +184,7 @@ func (c *Collector) Collect(ctx context.Context) protocol.TelemetrySnapshot {
 
 	c.collectDiskRates(ctx, snapshot.ObservedAt, add, fail)
 	c.collectNetworkRates(ctx, snapshot.ObservedAt, add, fail)
-	checks, checkErr := networkcheck.Load(os.Getenv("VIGIRA_NETWORK_CHECKS_CONFIG"))
+	checks, checkErr := networkcheck.Load(os.Getenv("VIGARA_NETWORK_CHECKS_CONFIG"))
 	if checkErr != nil {
 		fail("network_checks", checkErr)
 	} else if len(checks) > 0 {

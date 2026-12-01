@@ -13,7 +13,7 @@ function Get-DockerEnvironment($settings) {
     throw 'Windows Docker access requires an existing loopback HTTP IP endpoint; named pipes and remote endpoints are unsupported.'
   }
   if (($settings.PSObject.Properties.Name -contains 'managedRoot') -and $settings.managedRoot) { throw 'A Compose root is supported only on Linux with deploy access.' }
-  return @('VIGIRA_DOCKER_ENABLED=true', ('VIGIRA_DOCKER_HOST=' + $settings.host), ('VIGIRA_DOCKER_MODE=' + $settings.mode))
+  return @('VIGARA_DOCKER_ENABLED=true', ('VIGARA_DOCKER_HOST=' + $settings.host), ('VIGARA_DOCKER_MODE=' + $settings.mode))
 }
 
 function Test-DockerEndpoint($settings) {

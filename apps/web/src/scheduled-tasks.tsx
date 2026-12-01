@@ -94,7 +94,7 @@ function BundleRetention({ task, busy, save }: { task: Task; busy: boolean; save
   }
   return <Panel title="Agent bundle retention"><Stack gap="sm">
     <Text size="sm" c="dimmed">Vigara checks GitHub for agent bundles every 24 hours and on startup, and uses the newest one that matches this server. A pinned release stays pinned.</Text>
-    {!task.available && <Alert color="yellow">Automatic agent downloads are not configured. Set VIGIRA_AGENT_RELEASE_TAG and a writable release cache on the API server.</Alert>}
+    {!task.available && <Alert color="yellow">Automatic agent downloads are not configured. Set VIGARA_AGENT_RELEASE_TAG and a writable release cache on the API server.</Alert>}
     <Group align="flex-end" gap="lg" wrap="wrap">
       <Switch label="Prune old bundle versions" checked={purgeOld} onChange={(event) => { setPurgeOld(event.currentTarget.checked); setSaved(false) }} />
       <NumberInput label="Versions to keep" w={140} min={1} max={20} allowDecimal={false} value={keepVersions} disabled={!purgeOld} onChange={(value) => { setKeepVersions(value); setSaved(false) }} />

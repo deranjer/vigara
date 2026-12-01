@@ -47,7 +47,7 @@ tasks:
   db:migrate:
     desc: Apply database migrations (requires golang-migrate CLI)
     cmds:
-      - migrate -path apps/api/migrations -database "${VIGIRA_DATABASE_URL:-postgres://vigira:vigira@localhost:5432/vigira?sslmode=disable}" up
+      - migrate -path apps/api/migrations -database "${VIGARA_DATABASE_URL:-postgres://vigira:vigira@localhost:5432/vigira?sslmode=disable}" up
 
   db:generate:
     desc: Generate typed PostgreSQL query code (requires sqlc)

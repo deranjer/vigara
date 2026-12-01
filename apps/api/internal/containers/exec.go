@@ -187,7 +187,7 @@ func (a *api) terminal(w http.ResponseWriter, r *http.Request, host bool) {
 		_, message := describe(err)
 		var channelErr *protocol.ChannelError
 		if errors.As(err, &channelErr) && channelErr.Code == protocol.ErrCodeTierInsufficient {
-			message = "Terminals are not enabled for this host. Enable them on the host (VIGIRA_DOCKER_MODE=exec) and allow them in the device's enrollment."
+			message = "Terminals are not enabled for this host. Enable them on the host (VIGARA_DOCKER_MODE=exec) and allow them in the device's enrollment."
 			if host {
 				message = channelErr.Message
 			}

@@ -27,8 +27,8 @@ func TestRateRequiresBaselineAndMonotonicCounters(t *testing.T) {
 }
 
 func TestDockerCollectionIsOptInAndAppearsInSnapshotWhenConfigured(t *testing.T) {
-	t.Setenv("VIGIRA_DOCKER_ENABLED", "")
-	t.Setenv("VIGIRA_DOCKER_HOST", "")
+	t.Setenv("VIGARA_DOCKER_ENABLED", "")
+	t.Setenv("VIGARA_DOCKER_HOST", "")
 	disabled := New()
 	disabledSnapshot := &protocol.TelemetrySnapshot{Metrics: []protocol.TelemetryMetric{}}
 	disabled.collectDocker(disabledSnapshot, map[string]bool{}, func(string, error) { t.Fatal("disabled collector emitted a Docker error") }, context.Background())

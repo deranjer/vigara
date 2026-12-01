@@ -49,9 +49,9 @@ func (f numericFixture) ReadNumeric(_ context.Context, oids []string) (map[strin
 }
 
 func TestPollTrackedRecordsGaugeAndDurableCounter(t *testing.T) {
-	database := os.Getenv("VIGIRA_TEST_DATABASE_URL")
+	database := os.Getenv("VIGARA_TEST_DATABASE_URL")
 	if database == "" {
-		t.Skip("set VIGIRA_TEST_DATABASE_URL to run PostgreSQL integration tests")
+		t.Skip("set VIGARA_TEST_DATABASE_URL to run PostgreSQL integration tests")
 	}
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, database)

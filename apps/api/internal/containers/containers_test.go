@@ -226,7 +226,7 @@ func TestFleetListsEveryHostWithItsState(t *testing.T) {
 	} else if len(h.HostAddresses) != 0 || len(h.Containers[0].CaddySites) != 0 {
 		t.Errorf("browser destinations visible to viewer: %+v", h)
 	}
-	if h := byID[agentPlain]; h.Name != "22222222" || h.State != StateUnavailable || !strings.Contains(h.Message, "VIGIRA_DOCKER_ENABLED") || h.Containers == nil {
+	if h := byID[agentPlain]; h.Name != "22222222" || h.State != StateUnavailable || !strings.Contains(h.Message, "VIGARA_DOCKER_ENABLED") || h.Containers == nil {
 		t.Errorf("plain host = %+v", h)
 	}
 	if h := byID[agentOffline]; h.Name != "attic" || h.State != StateOffline || h.Containers == nil || len(h.Containers) != 0 {

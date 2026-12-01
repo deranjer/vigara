@@ -22,10 +22,10 @@ type gotifyPayload struct {
 func newGotifyTarget(baseURL, token string, client *http.Client) (Target, error) {
 	endpoint, err := gotifyEndpoint(baseURL)
 	if err != nil {
-		return Target{}, errors.New("VIGIRA_GOTIFY_URL must be an HTTP or HTTPS base URL without credentials, query, or fragment")
+		return Target{}, errors.New("VIGARA_GOTIFY_URL must be an HTTP or HTTPS base URL without credentials, query, or fragment")
 	}
 	if !validGotifyToken(token) {
-		return Target{}, errors.New("VIGIRA_GOTIFY_TOKEN must be a non-empty printable application token")
+		return Target{}, errors.New("VIGARA_GOTIFY_TOKEN must be a non-empty printable application token")
 	}
 	if client == nil {
 		client = newHTTPClient()

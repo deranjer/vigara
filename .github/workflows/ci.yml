@@ -31,7 +31,7 @@ jobs:
           --health-timeout 3s
           --health-retries 10
     env:
-      VIGIRA_TEST_DATABASE_URL: postgres://vigira:vigira_test@localhost:5432/vigira_test?sslmode=disable
+      VIGARA_TEST_DATABASE_URL: postgres://vigira:vigira_test@localhost:5432/vigira_test?sslmode=disable
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -43,8 +43,8 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/.tools"
           GOTOOLCHAIN=auto GOBIN="$GITHUB_WORKSPACE/.tools" go install github.com/getsops/sops/v3/cmd/sops@v3.13.3
           GOBIN="$GITHUB_WORKSPACE/.tools" go install filippo.io/age/cmd/age-keygen@v1.2.1
-          echo "VIGIRA_SOPS_BINARY=$GITHUB_WORKSPACE/.tools/sops" >> "$GITHUB_ENV"
-          echo "VIGIRA_AGE_KEYGEN_BINARY=$GITHUB_WORKSPACE/.tools/age-keygen" >> "$GITHUB_ENV"
+          echo "VIGARA_SOPS_BINARY=$GITHUB_WORKSPACE/.tools/sops" >> "$GITHUB_ENV"
+          echo "VIGARA_AGE_KEYGEN_BINARY=$GITHUB_WORKSPACE/.tools/age-keygen" >> "$GITHUB_ENV"
       - run: go test -p 1 ./...
       - run: go test -race -p 1 ./apps/api/internal/agent ./apps/api/internal/scheduledtasks
       - run: go build ./apps/api/... ./apps/agent/...

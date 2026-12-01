@@ -74,7 +74,7 @@ type deployment struct {
 // Configuration is service-account controlled; repository credentials never cross the browser API.
 func FromEnv() (*stackgit.Repository, map[string]Binding, error) {
 	targets := map[string]Binding{}
-	if file := os.Getenv("VIGIRA_STACK_TARGETS_FILE"); file != "" {
+	if file := os.Getenv("VIGARA_STACK_TARGETS_FILE"); file != "" {
 		b, e := os.ReadFile(file)
 		if e != nil || json.Unmarshal(b, &targets) != nil {
 			return nil, nil, errors.New("invalid stack target configuration")
@@ -85,18 +85,18 @@ func FromEnv() (*stackgit.Repository, map[string]Binding, error) {
 			return nil, nil, errors.New("invalid stack target binding")
 		}
 	}
-	if os.Getenv("VIGIRA_STACK_GIT_URL") == "" {
+	if os.Getenv("VIGARA_STACK_GIT_URL") == "" {
 		return nil, targets, nil
 	}
-	dir := os.Getenv("VIGIRA_STACK_GIT_DIR")
+	dir := os.Getenv("VIGARA_STACK_GIT_DIR")
 	if dir == "" {
 		dir = "/var/lib/vigira/stacks.git"
 	}
-	branch := os.Getenv("VIGIRA_STACK_GIT_BRANCH")
+	branch := os.Getenv("VIGARA_STACK_GIT_BRANCH")
 	if branch == "" {
 		branch = "main"
 	}
-	return &stackgit.Repository{Directory: dir, Remote: os.Getenv("VIGIRA_STACK_GIT_URL"), Branch: branch}, targets, nil
+	return &stackgit.Repository{Directory: dir, Remote: os.Getenv("VIGARA_STACK_GIT_URL"), Branch: branch}, targets, nil
 }
 func Register(mux *http.ServeMux, c Config) *API {
 	if c.CentralAgeIdentity == "" {

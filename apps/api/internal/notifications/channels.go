@@ -20,7 +20,7 @@ import (
 )
 
 // MasterKeyVar names the key that encrypts channel secrets at rest.
-const MasterKeyVar = "VIGIRA_NOTIFICATION_MASTER_KEY"
+const MasterKeyVar = "VIGARA_NOTIFICATION_MASTER_KEY"
 
 // Where a channel is defined, which decides whether settings can edit it.
 const (

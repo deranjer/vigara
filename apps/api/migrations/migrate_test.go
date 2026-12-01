@@ -16,9 +16,9 @@ import (
 
 func testDatabase(t *testing.T) (string, *pgx.Conn) {
 	t.Helper()
-	connectionString := os.Getenv("VIGIRA_TEST_DATABASE_URL")
+	connectionString := os.Getenv("VIGARA_TEST_DATABASE_URL")
 	if connectionString == "" {
-		t.Skip("set VIGIRA_TEST_DATABASE_URL to run PostgreSQL integration tests")
+		t.Skip("set VIGARA_TEST_DATABASE_URL to run PostgreSQL integration tests")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

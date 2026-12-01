@@ -6,7 +6,7 @@ import (
 )
 
 // Docker access tiers. An agent offers a tier only when its local operator sets
-// VIGIRA_DOCKER_MODE; the server honours it only when the agent's enrollment
+// VIGARA_DOCKER_MODE; the server honours it only when the agent's enrollment
 // scope also includes the matching capability. Higher tiers include lower ones.
 const (
 	DockerModeRead   = "read"
@@ -26,7 +26,7 @@ var dockerTierCapabilities = map[string][]string{
 	DockerModeDeploy: {CapabilityDockerManage, CapabilityDockerExec, CapabilityDockerDeploy},
 }
 
-// DockerTierCapabilities returns the capabilities a local VIGIRA_DOCKER_MODE
+// DockerTierCapabilities returns the capabilities a local VIGARA_DOCKER_MODE
 // value offers. An empty mode offers none; read is the collector's existing
 // behaviour and needs no capability.
 func DockerTierCapabilities(mode string) ([]string, error) {
@@ -36,7 +36,7 @@ func DockerTierCapabilities(mode string) ([]string, error) {
 	}
 	capabilities, ok := dockerTierCapabilities[mode]
 	if !ok {
-		return nil, fmt.Errorf("VIGIRA_DOCKER_MODE must be read, manage, exec, or deploy")
+		return nil, fmt.Errorf("VIGARA_DOCKER_MODE must be read, manage, exec, or deploy")
 	}
 	return append([]string(nil), capabilities...), nil
 }

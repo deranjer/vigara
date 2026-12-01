@@ -33,7 +33,7 @@ file is configured for the reported LAN addresses, `192.168.1.1` and
 `192.168.1.254`, using the observed HTTP management port 80. Change the
 port to the one shown in the browser address when opening each device's web
 interface. Enable the file with
-`VIGIRA_NETWORK_CHECKS_CONFIG` as described in the agent configuration guide.
+`VIGARA_NETWORK_CHECKS_CONFIG` as described in the agent configuration guide.
 
 A successful result means only that a TCP connection to that IP and port
 succeeded. It does not authenticate or inspect the web interface and does not
@@ -99,8 +99,7 @@ Installation writes only the exact two-check configuration to
 `/etc/vigira-agent/tplink-network-checks.json` and the systemd drop-in
 `/etc/systemd/system/vigira-agent.service.d/90-vigara-tplink-network-checks.conf`,
 both root-owned with mode `0644`. The drop-in sets
-`VIGIRA_NETWORK_CHECKS_CONFIG` and its `VIGIRA_NETWORK_CHECKS_CONFIG` alias to
-that file. It preserves other service configuration and checks, reloads
+`VIGARA_NETWORK_CHECKS_CONFIG` to that file. It preserves other service configuration and checks, reloads
 systemd, and restarts only `vigira-agent.service`. Exact matching files are
 accepted on subsequent runs. The script embeds the reviewed configuration;
 it does not load an arbitrary configuration supplied beside it. The agent's

@@ -38,7 +38,7 @@ retention and alert policies together.
 
 Batch ingestion is atomic and idempotent by `(agent_id, report_id)`. Each agent can submit at most 10 snapshots per one-minute window; a rejected request returns HTTP 429 with `Retry-After: 60`. The 512-series limit applies to new metric name and canonical label combinations. The agent credential state, deduplication keys, rate counters, and series registry are stored in Postgres.
 
-Raw snapshots are retained for 30 days by default. `VIGIRA_TELEMETRY_RAW_RETENTION_HOURS` accepts 25 through 720 hours; the 25-hour minimum leaves room for alert windows up to 24 hours plus their freshness margin. After the raw window, hourly UTC summaries retain history through day 365 by default. `VIGIRA_TELEMETRY_ROLLUP_RETENTION_DAYS` accepts the raw-retention duration rounded up to days through 365. These are ages measured from observation time, not an additional year after raw expiration. Existing `VIGIRA_*` names remain supported; explicit `VIGIRA_*` values take precedence. Existing deployments with explicit shorter settings retain those settings. Previously expired detail cannot be recovered by increasing retention.
+Raw snapshots are retained for 30 days by default. `VIGARA_TELEMETRY_RAW_RETENTION_HOURS` accepts 25 through 720 hours; the 25-hour minimum leaves room for alert windows up to 24 hours plus their freshness margin. After the raw window, hourly UTC summaries retain history through day 365 by default. `VIGARA_TELEMETRY_ROLLUP_RETENTION_DAYS` accepts the raw-retention duration rounded up to days through 365. These are ages measured from observation time, not an additional year after raw expiration. Existing deployments with explicit shorter settings retain those settings. Previously expired detail cannot be recovered by increasing retention.
 
 Hourly summaries are built continuously, not only when raw snapshots expire. Every minute the worker adds each finished UTC hour to the summaries and stamps the snapshots it used with `rolled_at`, so a snapshot is counted exactly once. The hour in progress stays raw, and a snapshot that arrives late for an earlier hour is added on the next pass. Retention summarises only snapshots that were never rolled before deleting them. Queries combine the stored hours with the not-yet-rolled raw rows, which is why ranges longer than a day never need to read raw JSON. The `telemetry retention healthy` log line reports `unrolled_backlog_capped`, the number of snapshots from finished hours that are not yet in the summaries (it normally reads 0 right after a pass; like the other counts it stops at 10,001).
 
@@ -59,7 +59,7 @@ Keep ordinary indexed PostgreSQL tables for now. If measured retention/vacuum co
 ## Optional local network checks
 
 An operator can enable HTTP and TCP health checks by setting
-VIGIRA_NETWORK_CHECKS_CONFIG to a local JSON file. The file is not downloaded
+VIGARA_NETWORK_CHECKS_CONFIG to a local JSON file. The file is not downloaded
 from the server or included in agent state:
 
 ```json

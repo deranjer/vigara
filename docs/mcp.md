@@ -25,14 +25,13 @@ confirms configuration, not reachability from either provider.
 Set these variables on the **API server**, then restart it:
 
 ```dotenv
-VIGIRA_MCP_URL=https://vigara.example.com
-VIGIRA_COOKIE_SECURE=true
+VIGARA_MCP_URL=https://vigara.example.com
+VIGARA_COOKIE_SECURE=true
 ```
 
-`VIGIRA_MCP_URL` is the externally reachable **origin**, without `/mcp` or another
-path. Leaving it unset disables the MCP and OAuth routes. The original
-`VIGIRA_MCP_URL` spelling remains an alias. Database migrations run automatically
-at startup. Building the API now requires Go 1.25 or newer.
+`VIGARA_MCP_URL` is the externally reachable **origin**, without `/mcp` or another
+path. Leaving it unset disables the MCP and OAuth routes. Database migrations
+run automatically at startup. Building the API now requires Go 1.25 or newer.
 
 For an existing Caddy deployment, adding a value to `.env` is insufficient unless
 the `app` service passes it into the container. The current Caddy example includes:
@@ -41,7 +40,7 @@ the `app` service passes it into the container. The current Caddy example includ
 services:
   app:
     environment:
-      VIGIRA_MCP_URL: ${VIGIRA_MCP_URL:-}
+      VIGARA_MCP_URL: ${VIGARA_MCP_URL:-}
 ```
 
 Keep your existing database and credentials. Edit the existing deployment files,
@@ -53,7 +52,7 @@ bash ~/dockers/compose-stacks/vigara/compose.sh up -d --wait app
 
 Substitute your actual deployment directory. The staging template already passes
 application settings through its `env_file`. Reload Account settings after the
-server restarts. To disable MCP, clear `VIGIRA_MCP_URL` and recreate the API service.
+server restarts. To disable MCP, clear `VIGARA_MCP_URL` and recreate the API service.
 
 Use a trusted HTTPS reverse proxy and preserve the original `Host` header.
 Forward `/mcp`, `/oauth/*`, and `/.well-known/oauth-*` to the API without an
@@ -239,7 +238,7 @@ also revokes its codes and grants. Keep active registrations for client reuse.
 go test ./apps/api/internal/mcpserver ./apps/api/internal/auth ./apps/api/migrations
 ```
 
-Set `VIGIRA_TEST_DATABASE_URL` to a disposable PostgreSQL database to include the
+Set `VIGARA_TEST_DATABASE_URL` to a disposable PostgreSQL database to include the
 OAuth integration tests. Each test uses and removes a separate schema. These
 tests cover PKCE, client binding, code replay, refresh rotation/replay, scoped
 tools, restart persistence, revocation, password changes, and concurrent exchange.

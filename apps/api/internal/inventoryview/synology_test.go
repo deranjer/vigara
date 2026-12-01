@@ -19,6 +19,63 @@ import (
 	"github.com/deranjer/vigara/internal/protocol"
 )
 
+func TestSynologyMonitorSetupStatus(t *testing.T) {
+	pool := inventoryTestPool(t)
+	authService := auth.NewService(pool, db.New(pool))
+	session, err := authService.CreateFirstUser(context.Background(), "nas-admin", "NAS Admin", "correct horse battery", "correct horse battery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name       string
+		key        string
+		configured bool
+	}{
+		{name: "missing"},
+		{name: "configured", key: base64.StdEncoding.EncodeToString(make([]byte, 32)), configured: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			service, err := snmpmonitor.New(pool, authService, tc.key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mux := http.NewServeMux()
+			service.Register(mux)
+			const path = "/api/inventory/synology/status"
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+			if w.Code != http.StatusUnauthorized {
+				t.Fatalf("anonymous status = %d, want 401", w.Code)
+			}
+
+			r := httptest.NewRequest(http.MethodGet, path, nil)
+			r.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: session.Token})
+			w = httptest.NewRecorder()
+			mux.ServeHTTP(w, r)
+			var result map[string]bool
+			if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "no-store" {
+				t.Fatalf("status = %d, Cache-Control = %q", w.Code, w.Header().Get("Cache-Control"))
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+				t.Fatal(err)
+			}
+			if configured, ok := result["configured"]; !ok || configured != tc.configured || len(result) != 1 {
+				t.Fatalf("unexpected configuration status: %v", result)
+			}
+
+			if !tc.configured {
+				r := httptest.NewRequest(http.MethodPost, "/api/inventory/synology", nil)
+				r.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: session.Token})
+				w := httptest.NewRecorder()
+				mux.ServeHTTP(w, r)
+				if w.Code != http.StatusServiceUnavailable {
+					t.Fatalf("create status without a key = %d, want 503", w.Code)
+				}
+			}
+		})
+	}
+}
+
 func TestSynologyMonitorInventoryAndHistory(t *testing.T) {
 	const community = "fixture-private-community"
 	exposesCredential := func(body string) bool {

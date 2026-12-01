@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react'
-import { Alert, Button, Group, Modal, PasswordInput, Select, Stack, Table, Text, TextInput } from '@mantine/core'
+import { useEffect, useState, type FormEvent } from 'react'
+import { Alert, Button, Code, Group, Modal, PasswordInput, Select, Stack, Table, Text, TextInput } from '@mantine/core'
 import type { Device } from './device-types'
 import { Panel } from './ui'
 import { upgradeStatus } from './synology-status'
@@ -95,8 +95,37 @@ function MonitorForm({ device, onSaved, onCancel }: MonitorFormProps) {
 }
 
 export function SynologyMonitorDialog({ onClose, onSaved }: { onClose: () => void; onSaved: (id: string) => void }) {
+  const [status, setStatus] = useState<'checking' | 'configured' | 'missing' | 'unavailable'>('checking')
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void fetch('/api/inventory/synology/status', { credentials: 'same-origin', signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error()
+        const result = await response.json() as { configured: boolean }
+        if (typeof result?.configured !== 'boolean') throw new Error()
+        if (!controller.signal.aborted) setStatus(result.configured ? 'configured' : 'missing')
+      })
+      .catch(() => { if (!controller.signal.aborted) setStatus('unavailable') })
+    return () => controller.abort()
+  }, [attempt])
+
   return <Modal opened onClose={onClose} title="Monitor a Synology NAS" closeOnClickOutside={false} closeOnEscape={false} withCloseButton={false}>
-    <MonitorForm onSaved={onSaved} onCancel={onClose} />
+    {status === 'configured' ? <MonitorForm onSaved={onSaved} onCancel={onClose} /> : <Stack>
+      {status === 'checking' && <Text size="sm" role="status">Checking SNMP configuration…</Text>}
+      {status === 'missing' && <Alert color="yellow" title="Server setup required" role="alert">
+        <Stack gap="xs">
+          <Text size="sm">Vigara needs an encryption key to store SNMP credentials in its database. Generate it with <Code>openssl rand -base64 32</Code>.</Text>
+          <Text size="sm">Set the output as <Code>VIGARA_SNMP_MASTER_KEY</Code> in the Vigara server environment. Restart the service or recreate its container, then check again.</Text>
+        </Stack>
+      </Alert>}
+      {status === 'unavailable' && <Alert color="yellow" role="alert">Could not check SNMP configuration. Check your connection and try again.</Alert>}
+      <Group justify="flex-end">
+        <Button variant="default" onClick={onClose}>Cancel</Button>
+        {status !== 'checking' && <Button onClick={() => { setStatus('checking'); setAttempt(attempt + 1) }}>Check again</Button>}
+      </Group>
+    </Stack>}
   </Modal>
 }
 

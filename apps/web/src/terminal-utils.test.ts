@@ -55,7 +55,7 @@ describe('terminal-utils', () => {
     expect(terminalBlocker('admin', 'exec', true)).toBeNull()
     expect(terminalBlocker('operator', 'deploy', null)).toBeNull()
     expect(terminalBlocker('viewer', 'exec', true)).toContain('view')
-    expect(terminalBlocker('admin', 'manage', true)).toContain('VIGIRA_DOCKER_MODE=exec')
+    expect(terminalBlocker('admin', 'manage', true)).toContain('VIGARA_DOCKER_MODE=exec')
     expect(terminalBlocker('admin', 'read', true)).toContain('Terminals are not enabled')
     expect(terminalBlocker('admin', undefined, true)).toContain('Terminals are not enabled')
     expect(terminalBlocker('admin', 'exec', false)).toContain('not running')

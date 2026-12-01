@@ -15,20 +15,20 @@ services:
       retries: 20
 
   app:
-    image: ${VIGIRA_IMAGE:-ghcr.io/deranjer/vigara:staging}
+    image: ${VIGARA_IMAGE:-ghcr.io/deranjer/vigara:staging}
     restart: unless-stopped
     env_file: .env.staging
     environment:
-      VIGIRA_ADDR: ":8080"
-      VIGIRA_GITHUB_APP_MASTER_KEY: ${VIGIRA_GITHUB_APP_MASTER_KEY:-}
-      VIGIRA_DATABASE_URL: "postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?sslmode=disable"
-      VIGIRA_AGENT_RELEASE_TAG: ${VIGIRA_AGENT_RELEASE_TAG:-auto}
-      VIGIRA_AGENT_RELEASE_CACHE: /var/lib/vigira/agent-releases
+      VIGARA_ADDR: ":8080"
+      VIGARA_GITHUB_APP_MASTER_KEY: ${VIGARA_GITHUB_APP_MASTER_KEY:-}
+      VIGARA_DATABASE_URL: "postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?sslmode=disable"
+      VIGARA_AGENT_RELEASE_TAG: ${VIGARA_AGENT_RELEASE_TAG:-auto}
+      VIGARA_AGENT_RELEASE_CACHE: /var/lib/vigira/agent-releases
     depends_on:
       db:
         condition: service_healthy
     ports:
-      - "${VIGIRA_PORT:-8080}:8080"
+      - "${VIGARA_PORT:-8080}:8080"
     volumes:
       - android-backups:/var/lib/vigira/android-backups
       - agent-releases:/var/lib/vigira/agent-releases

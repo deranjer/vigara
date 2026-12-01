@@ -24,7 +24,7 @@ def load_settings(bootstrap):
                 if not path.exists():
                     continue
                 for line in path.read_text().splitlines():
-                    if line.startswith('VIGIRA_DOCKER_FILES='):
+                    if line.startswith('VIGARA_DOCKER_FILES='):
                         values = shlex.split(line.split('=', 1)[1], comments=True)
                         if len(values) != 1 or values[0] not in ('disabled', 'read', 'write'):
                             raise ValueError('Invalid existing mounted file access; select it explicitly in the reinstall bundle.')
@@ -38,7 +38,7 @@ def load_settings(bootstrap):
             if not path.exists():
                 continue
             for line in path.read_text().splitlines():
-                if line.startswith('VIGIRA_COMPOSE_OWNER='):
+                if line.startswith('VIGARA_COMPOSE_OWNER='):
                     values = shlex.split(line.split('=', 1)[1], comments=True)
                     if len(values) != 1:
                         raise ValueError('Invalid existing Compose owner; set it explicitly in the reinstall bundle.')
@@ -54,7 +54,7 @@ def load_settings(bootstrap):
             if not path.exists():
                 continue
             for line in path.read_text().splitlines():
-                if line.startswith('VIGIRA_COMPOSE_MANAGED_ROOT='):
+                if line.startswith('VIGARA_COMPOSE_MANAGED_ROOT='):
                     values = shlex.split(line.split('=', 1)[1], comments=True)
                     if len(values) != 1:
                         raise ValueError('Invalid existing managed Compose root; set it explicitly in the reinstall bundle.')
@@ -170,14 +170,14 @@ def apply(settings, agent_user):
     prepare(settings, agent_user)
     mode, host = settings['mode'], settings['host']
     files = settings.get('files', 'disabled')
-    env = f'VIGIRA_DOCKER_ENABLED=true\nVIGIRA_DOCKER_HOST={host}\nVIGIRA_DOCKER_MODE={mode}\nVIGIRA_DOCKER_FILES={files}\n'
+    env = f'VIGARA_DOCKER_ENABLED=true\nVIGARA_DOCKER_HOST={host}\nVIGARA_DOCKER_MODE={mode}\nVIGARA_DOCKER_FILES={files}\n'
     dropin = '[Service]\nEnvironmentFile=/etc/vigara-agent/docker.env\n'
     if mode == 'deploy':
         root = settings['managedRoot']
         run('sudo', 'mkdir', '-p', '--', root)
-        env += f'VIGIRA_COMPOSE_MANAGED_ROOT="{root}"\n'
+        env += f'VIGARA_COMPOSE_MANAGED_ROOT="{root}"\n'
         if settings.get('stackOwner'):
-            env += f'VIGIRA_COMPOSE_OWNER={settings["stackOwner"]}\n'
+            env += f'VIGARA_COMPOSE_OWNER={settings["stackOwner"]}\n'
         # Stack file operations need host access, limited to the selected root.
         dropin += f'User=root\nGroup=root\nProtectHome=read-only\nReadWritePaths="{root}"\n'
     if files != 'disabled':

@@ -25,9 +25,9 @@ import (
 
 func agentTestService(t *testing.T) (*pgxpool.Pool, *auth.Service) {
 	t.Helper()
-	url := os.Getenv("VIGIRA_TEST_DATABASE_URL")
+	url := os.Getenv("VIGARA_TEST_DATABASE_URL")
 	if url == "" {
-		t.Skip("set VIGIRA_TEST_DATABASE_URL to run PostgreSQL integration tests")
+		t.Skip("set VIGARA_TEST_DATABASE_URL to run PostgreSQL integration tests")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
