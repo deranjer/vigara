@@ -945,7 +945,7 @@ func (a *API) tick(ctx context.Context) {
 	if automatic && !a.automaticImageAllowed(callCtx, s, policyVersion) {
 		result = stack.Result{Status: "failed", Stage: "policy", Message: "Automatic update canceled: its policy or maintenance window changed. A future window will use a fresh preview."}
 	} else if guard := a.checkCapturedDeployment(callCtx, s, c); guard != nil {
-		result = stack.Result{Status: "failed", Stage: "validate", Message: "Deployment was not sent: current profile assignments or repository access require review."}
+		result = stack.Result{Status: "failed", Stage: "validate", Message: deploymentGuardMessage(guard)}
 	} else {
 		// The running job is now authorized. Later policy changes affect future
 		// jobs, and never interrupt an already dispatched Compose operation.
@@ -962,14 +962,7 @@ func (a *API) tick(ctx context.Context) {
 	}
 	cancel()
 	if e != nil {
-		result = stack.Result{Status: "unknown", Stage: "reconcile", Message: "Device disconnected or did not confirm the outcome. Check device status before another deployment."}
-		var channelError *protocol.ChannelError
-		if errors.Is(e, channel.ErrAgentOffline) {
-			result = stack.Result{Status: "failed", Stage: "connect", Message: "The device is offline. No deployment was sent."}
-		}
-		if errors.As(e, &channelError) && (channelError.Code == protocol.ErrCodeUnknownMethod || channelError.Code == protocol.ErrCodeTierInsufficient || channelError.Code == protocol.ErrCodeBadRequest) {
-			result = stack.Result{Status: "failed", Stage: "validate", Message: "The device refused the deployment. Check its agent version, approved target and deploy permission."}
-		}
+		result = deploymentChannelFailure(e)
 	}
 	if result.Status != "succeeded" && result.Status != "failed" {
 		result.Status = "unknown"

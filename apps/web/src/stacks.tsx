@@ -37,7 +37,7 @@ const noop = () => {}
 
 async function request<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
   const response = await fetch(url, { method, credentials: 'same-origin', headers: body === undefined ? undefined : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
-  if (!response.ok) throw new Error((await response.text()).trim().slice(0, 400) || 'The stack request failed.')
+  if (!response.ok) throw new Error((await response.text()).trim() || `The stack request failed with HTTP ${response.status}.`)
   return response.json() as Promise<T>
 }
 const equal = (a: Files, b: Files) => JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort())

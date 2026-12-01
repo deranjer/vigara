@@ -41,3 +41,15 @@ func TestFailExplainsStackFailures(t *testing.T) {
 		})
 	}
 }
+
+func TestDeploymentChannelFailurePreservesDeviceRejection(t *testing.T) {
+	rejection := &protocol.ChannelError{Code: protocol.ErrCodeBadRequest, Message: "The approved target changed."}
+	failed := deploymentChannelFailure(fmt.Errorf("wrapped: %w", rejection))
+	if failed.Status != "failed" || failed.Stage != "validate" || failed.Message != rejection.Message {
+		t.Fatalf("lost device rejection: %+v", failed)
+	}
+	timeout := deploymentChannelFailure(context.DeadlineExceeded)
+	if timeout.Status != "unknown" || timeout.Stage != "reconcile" || !strings.Contains(timeout.Message, "timed out") {
+		t.Fatalf("wrong timeout result: %+v", timeout)
+	}
+}

@@ -375,22 +375,27 @@ func (s *session) runCall(jobCtx, connCtx context.Context, frame protocol.Channe
 	func() {
 		defer func() {
 			if recover() != nil {
+				s.client.Logger.Error("channel call panicked", "method", frame.Method, "requestId", frame.ID)
 				reply.Error = &protocol.ChannelError{Code: protocol.ErrCodeInternal, Message: "the agent could not complete the request"}
 			}
 		}()
 		result, err := call(jobCtx, frame.Params)
 		if err != nil {
-			s.client.Logger.Warn("channel call failed", "method", frame.Method, "error", err.Error())
+			s.client.Logger.Warn("channel call failed", "method", frame.Method, "requestId", frame.ID, "error", err.Error())
 			reply.Error = failure(jobCtx, err)
 			return
 		}
 		encoded, err := json.Marshal(result)
 		if err != nil {
+			s.client.Logger.Warn("channel result could not be encoded", "method", frame.Method, "requestId", frame.ID, "error", err.Error())
 			reply.Error = &protocol.ChannelError{Code: protocol.ErrCodeInternal, Message: "the result could not be encoded"}
 			return
 		}
 		reply.Result = encoded
 	}()
+	if reply.Error != nil && reply.Error.Code == protocol.ErrCodeInternal {
+		reply.Error = &protocol.ChannelError{Code: reply.Error.Code, Message: reply.Error.Message + ". Check the agent journal for " + frame.Method + " request " + frame.ID + "."}
+	}
 	if jobCtx.Err() != nil && reply.Error == nil && connCtx.Err() != nil {
 		return
 	}

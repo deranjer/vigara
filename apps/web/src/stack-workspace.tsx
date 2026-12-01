@@ -6,7 +6,7 @@ import { route as routeOf, type Route } from './route'
 import { StackDiff } from './stack-diff'
 import { isEncryptedEnvironmentFile } from './stack-environment-utils'
 import type { RuntimeData } from './stack-runtime'
-import { activityItems, deploymentTitle, deploymentTone, imageTag, type Deployment, type RequiredHostPath, type ReviewStep, type Revision } from './stack-workspace-utils'
+import { activityItems, deploymentDiagnosticCommands, deploymentTitle, deploymentTone, imageTag, type Deployment, type RequiredHostPath, type ReviewStep, type Revision } from './stack-workspace-utils'
 import { StatusText, type StatusTone } from './status'
 
 type Files = Record<string, string>
@@ -83,29 +83,23 @@ export function ServicesRail({ runtime, jobs, collapsed, onCollapse, onActivity,
 }
 
 /**
- * What to check after a failed deploy. The device deliberately returns no raw Compose output, so this lists the
- * likeliest causes that can be read from the stack itself, then the commands that show the real error on the host.
+ * Host checks and Docker diagnostics for a failed deployment.
  */
 export function DeployFailureHelp({ job, hostPaths, projectName, onContainers }: {
   job: Deployment; hostPaths: RequiredHostPath[]; projectName: string; onContainers: () => void
 }) {
-  const folders = [...new Set(hostPaths.map((item) => item.source))]
   return <Alert color="red" title={`The deployment failed at "${job.stage || 'apply'}"`}>
     <Stack gap="xs">
       {job.message && <Text size="sm">{job.message}</Text>}
-      {!!folders.length && <div>
-        <Text size="sm" fw={600}>These host folders must already exist</Text>
-        <Text size="xs" c="dimmed">This stack mounts them with <Code>create_host_path: false</Code>, so Docker will not create them. A missing folder stops the service from being created.</Text>
+      {!!hostPaths.length && <div>
+        <Text size="sm" fw={600}>Required bind paths</Text>
+        <Text size="xs" c="dimmed">Docker requires these files or directories to exist because their mounts use <Code>create_host_path: false</Code>.</Text>
         <ul className="vg-list-tight">{hostPaths.map((item) => <li key={`${item.service}${item.source}`}><Code>{item.source}</Code> <span className="vg-dim">→ {item.service}:{item.target}</span></li>)}</ul>
       </div>}
-      <div>
-        <Text size="sm" fw={600}>See the real error on the device</Text>
-        <Code block>{[
-          folders.length ? `ls -ld ${folders.map((folder) => `'${folder}'`).join(' ')}` : null,
-          `docker compose -p ${projectName} ps -a`,
-          `docker events --since 10m`,
-        ].filter(Boolean).join('\n')}</Code>
-      </div>
+      <Stack gap={4}>
+        <Text size="sm" fw={600}>Inspect this deployment on the device</Text>
+        {deploymentDiagnosticCommands(job, hostPaths, projectName).map((command) => <Code block key={command}>{command}</Code>)}
+      </Stack>
       <Text size="xs" c="dimmed">Services that already ran keep running; a failed deploy does not remove them.</Text>
       <Group><Button size="compact-xs" variant="light" onClick={onContainers}>Open this stack's containers</Button></Group>
     </Stack>

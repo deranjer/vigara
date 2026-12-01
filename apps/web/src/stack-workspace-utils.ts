@@ -3,7 +3,7 @@ import { stackFileChanges, type StackFiles } from './stack-diff-utils'
 import type { StatusTone } from './status'
 
 export type Revision = { commit: string; message: string; at: string }
-export type Deployment = { id: string; commit: string; digest: string; status: string; stage: string; message: string; createdAt: string }
+export type Deployment = { id: string; commit: string; digest: string; status: string; stage: string; message: string; createdAt: string; finishedAt?: string }
 export type ActivityItem = { kind: 'revision'; at: string; revision: Revision } | { kind: 'deployment'; at: string; deployment: Deployment }
 export type FileVersion = 'deployed' | 'saved' | 'draft'
 
@@ -62,8 +62,19 @@ export function imageTag(image: string): string {
 
 export type RequiredHostPath = { service: string; source: string; target: string }
 
+export function deploymentDiagnosticCommands(job: Pick<Deployment, 'createdAt' | 'finishedAt'>, hostPaths: RequiredHostPath[], projectName: string) {
+  const quote = (value: string) => `'${value.replaceAll("'", "'\"'\"'")}'`
+  const sources = [...new Set(hostPaths.map(({ source }) => source))]
+  const project = quote(`label=com.docker.compose.project=${projectName}`)
+  return [
+    ...(sources.length ? [`ls -ld -- ${sources.map(quote).join(' ')}`] : []),
+    `docker ps -a --filter ${project}`,
+    `docker events --since ${quote(job.createdAt)} --until ${quote(job.finishedAt || '0s')} --filter type=container --filter ${project}`,
+  ]
+}
+
 /**
- * Bind mounts that Compose will not create (`create_host_path: false`). When one of these folders is missing on the
+ * Bind mounts that Compose will not create (`create_host_path: false`). When one of these paths is missing on the
  * device, the service cannot start, so a failed deploy lists them as the first thing to check.
  */
 export function requiredHostPaths(files: StackFiles): RequiredHostPath[] {
