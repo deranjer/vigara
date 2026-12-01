@@ -51,6 +51,11 @@ var errExternalNetwork = errors.New("a required external network is unavailable"
 var errExternalVolume = errors.New("a required external volume is unavailable")
 var errBindMount = errors.New("a required bind mount is missing on this device")
 var errUnsupportedStack = errors.New("this runner supports image-based stacks with interpolation inputs; builds, hooks and service file inputs need migration first")
+var errUnsupportedService = errors.New("this runner supports image-based stacks with encrypted interpolation; builds, includes, hooks and service file inputs need migration first")
+var errBindSource = errors.New("bind sources must use explicit absolute paths or paths inside the approved project directory. Remove environment variable references and '..' segments from bind sources")
+var errDecryptEnvironment = errors.New("encrypted environment could not be decrypted on this device")
+var errDecryptServiceEnvironment = errors.New("encrypted service environment could not be decrypted on this device")
+var errUndeclaredServiceEnvironment = errors.New("service env_file must reference a declared encrypted environment file")
 var immutableImage = regexp.MustCompile(`^[^\s@]+@sha256:[a-f0-9]{64}$`)
 
 // Only known, fixed messages may cross the channel. Command output and wrapped
@@ -60,7 +65,11 @@ func validationFailure(err error) error {
 	if errors.As(err, &bindError) {
 		return &protocol.ChannelError{Code: protocol.ErrCodeBadRequest, Message: bindError.Error()}
 	}
-	for _, known := range []error{errStackOwner, errRecovery, errTarget, errCompose, errJournal, errExternalNetwork, errExternalVolume, errBindMount, errUnsupportedStack, stack.ErrInvalid} {
+	for _, known := range []error{
+		errStackOwner, errRecovery, errTarget, errCompose, errJournal, errExternalNetwork, errExternalVolume,
+		errBindMount, errBindSource, errUnsupportedStack, errUnsupportedService, errDecryptEnvironment,
+		errDecryptServiceEnvironment, errUndeclaredServiceEnvironment, stack.ErrInvalid,
+	} {
 		if errors.Is(err, known) {
 			return &protocol.ChannelError{Code: protocol.ErrCodeBadRequest, Message: known.Error()}
 		}
@@ -387,7 +396,7 @@ func (r *Runner) workspace(ctx context.Context, s stack.Snapshot, m stack.Manife
 	for i, input := range m.Compose.InterpolationFiles {
 		plain, e := composesecrets.DecryptDotenv(ctx, r.SOPS, r.identityPath(), []byte(s.Files[input.Path]))
 		if e != nil {
-			return fail(errors.New("encrypted environment could not be decrypted on this device"))
+			return fail(errDecryptEnvironment)
 		}
 		env := filepath.Join(dir, fmt.Sprintf(".vigara-input-%d", i))
 		if os.WriteFile(env, plain, 0600) != nil {
@@ -398,7 +407,7 @@ func (r *Runner) workspace(ctx context.Context, s stack.Snapshot, m stack.Manife
 	for _, input := range m.Compose.EnvironmentFiles {
 		plain, err := composesecrets.DecryptDotenv(ctx, r.SOPS, r.identityPath(), []byte(s.Files[input.Path]))
 		if err != nil {
-			return fail(errors.New("encrypted service environment could not be decrypted on this device"))
+			return fail(errDecryptServiceEnvironment)
 		}
 		file := filepath.Join(dir, filepath.FromSlash(input.Target))
 		if os.MkdirAll(filepath.Dir(file), 0700) != nil || os.WriteFile(file, plain, 0600) != nil {
@@ -432,7 +441,7 @@ func (r *Runner) workspace(ctx context.Context, s stack.Snapshot, m stack.Manife
 						}
 					}
 					if !found {
-						return fail(errors.New("service env_file must reference a declared encrypted environment file"))
+						return fail(errUndeclaredServiceEnvironment)
 					}
 				}
 				service["env_file"] = mapped
@@ -537,7 +546,7 @@ func (r *Runner) composeModel(ctx context.Context, s stack.Snapshot, t Target, m
 			}
 			for _, key := range []string{"build", "develop", "extends", "configs", "secrets", "post_start", "pre_start", "pre_stop", "label_file", "credential_spec", "use_api_socket", "provider", "profiles"} {
 				if _, ok := service[key]; ok {
-					return plan, errors.New("this runner supports image-based stacks with encrypted interpolation; builds, includes, hooks and service file inputs need migration first")
+					return plan, errUnsupportedService
 				}
 			}
 			if volumes, ok := service["volumes"].([]any); ok {
@@ -551,7 +560,7 @@ func (r *Runner) composeModel(ctx context.Context, s stack.Snapshot, t Target, m
 					}
 					// Parent-relative or interpolated storage paths cannot be proven equivalent in the private validation workspace.
 					if !t.Imported && (strings.Contains(source, "$") || source == ".." || strings.HasPrefix(source, "../") || strings.Contains(source, "/../")) {
-						return plan, errors.New("bind sources must use explicit absolute paths or paths inside the approved project directory")
+						return plan, errBindSource
 					}
 				}
 			}
