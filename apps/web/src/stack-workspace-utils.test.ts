@@ -1,5 +1,25 @@
 import { describe, expect, it } from 'vitest'
-import { activityItems, changedPaths, deploymentTitle, deploymentTone, draftSummary, firstReviewStep, imageTag, requiredHostPaths, stackFileView } from './stack-workspace-utils'
+import { activityItems, changedPaths, deploymentDiagnosticCommands, deploymentTitle, deploymentTone, draftSummary, firstReviewStep, imageTag, requiredHostPaths, stackFileView } from './stack-workspace-utils'
+
+describe('deployment diagnostics', () => {
+  const createdAt = '2026-12-01T15:35:43Z'
+  const finishedAt = '2026-12-01T15:35:46Z'
+
+  it('limits Docker commands to the project and events to the deployment window', () => {
+    const bind = { service: 'app', source: "/mnt/user's data", target: '/data' }
+    expect(deploymentDiagnosticCommands({ createdAt, finishedAt }, [bind, { ...bind, service: 'other' }], 'torrent')).toEqual([
+      `ls -ld -- '/mnt/user'"'"'s data'`,
+      `docker ps -a --filter 'label=com.docker.compose.project=torrent'`,
+      `docker events --since '${createdAt}' --until '${finishedAt}' --filter type=container --filter 'label=com.docker.compose.project=torrent'`,
+    ])
+  })
+
+  it('uses a finite event window with older jobs and skips the empty path check', () => {
+    const commands = deploymentDiagnosticCommands({ createdAt }, [], 'torrent')
+    expect(commands).toHaveLength(2)
+    expect(commands[1]).toContain("--until '0s'")
+  })
+})
 
 describe('stack file versions', () => {
   const deployed = { 'compose.yaml': 'nginx:1.25', 'legacy.conf': 'deployed contents' }
