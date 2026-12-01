@@ -209,7 +209,7 @@ function Page({ user, route, onNavigate, onUserChanged, onSessionExpired }: Page
   switch (route.section) {
     case 'overview': return <Overview key={user.id} userName={user.displayName || user.username} onNavigate={onNavigate} />
     case 'alerts': return <Alerts key={user.id} route={route} onNavigate={onNavigate} />
-    case 'devices': return <Devices key={user.id} role={role} route={route} onNavigate={onNavigate} />
+    case 'devices': return <Devices key={user.id} userId={user.id} role={role} route={route} onNavigate={onNavigate} />
     case 'backups': return route.id && route.sub
       ? <div key={`${user.id}-${route.id}-${route.sub}`} className="vg-page"><SnapshotPage deviceId={route.id} snapshotId={route.sub} onNavigate={onNavigate} /></div>
       : <div key={user.id} className="vg-page"><Title order={1} mb="xs">Backups</Title><Backups role={role} /></div>

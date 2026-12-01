@@ -39,7 +39,7 @@ function useTrends(devices: Device[] | null, range: CompareRange): Record<string
   return trends
 }
 
-export function Devices({ route: current, role = '', onNavigate }: { route: Route; role?: string; onNavigate: (route: Route) => void }) {
+export function Devices({ route: current, role = '', userId, onNavigate }: { route: Route; role?: string; userId: string; onNavigate: (route: Route) => void }) {
   const [devices, setDevices] = useState<Device[] | null>(null)
   const [error, setError] = useState('')
   const [refresh, setRefresh] = useState(0)
@@ -68,10 +68,10 @@ export function Devices({ route: current, role = '', onNavigate }: { route: Rout
   }
 
   const modals = <>
-    <AddDevice opened={addOpen} onClose={() => setAddOpen(false)} />
+    <AddDevice opened={addOpen} onClose={() => setAddOpen(false)} userId={userId} />
     {addMonitor === 'synology-snmp' && <SynologyMonitorDialog onClose={() => setAddMonitor(undefined)} onSaved={monitorSaved} />}
     {addMonitor === 'network-tcp' && <NetworkMonitorDialog onClose={() => setAddMonitor(undefined)} onSaved={monitorSaved} />}
-    {reinstall && <AddDevice key={reinstall.id} device={reinstall} opened onClose={() => { setReinstall(null); setRefresh((v) => v + 1) }} />}
+    {reinstall && <AddDevice key={reinstall.id} device={reinstall} userId={userId} opened onClose={() => { setReinstall(null); setRefresh((v) => v + 1) }} />}
   </>
 
   if (selectedId) {
