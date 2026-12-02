@@ -25,32 +25,32 @@ type tplinkMonitor struct {
 	credentials cipher.AEAD
 }
 
-// RegisterTPLink saves a dedicated AES-GCM key for TP-Link credential storage
-// and enables the credential and on-demand telemetry endpoints.
+// RegisterTPLink exposes credential status and enables credential changes and
+// telemetry when a dedicated AES-GCM key is configured.
 func (s *Service) RegisterTPLink(mux *http.ServeMux, encodedKey string) error {
-	if encodedKey == "" {
-		return nil
+	monitor := &tplinkMonitor{Service: s}
+	if encodedKey != "" {
+		key, err := base64.StdEncoding.DecodeString(encodedKey)
+		if err != nil || len(key) != 32 {
+			return errors.New(TPLinkMasterKeyVar + " must encode exactly 32 bytes in base64")
+		}
+		defer clear(key)
+		block, err := aes.NewCipher(key)
+		if err != nil {
+			return err
+		}
+		sealer, err := cipher.NewGCMWithRandomNonce(block)
+		if err != nil {
+			return err
+		}
+		monitor.credentials = sealer
+		s.tplink = monitor
+		mux.HandleFunc("PUT /api/inventory/network/{deviceID}/tplink-credentials", monitor.updateCredential)
+		mux.HandleFunc("DELETE /api/inventory/network/{deviceID}/tplink-credentials", monitor.updateCredential)
+		mux.HandleFunc("GET /api/inventory/network/{deviceID}/tplink-telemetry", monitor.latest)
+		mux.HandleFunc("POST /api/inventory/network/{deviceID}/tplink-test", monitor.refresh)
 	}
-	key, err := base64.StdEncoding.DecodeString(encodedKey)
-	if err != nil || len(key) != 32 {
-		return errors.New(TPLinkMasterKeyVar + " must encode exactly 32 bytes in base64")
-	}
-	defer clear(key)
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return err
-	}
-	sealer, err := cipher.NewGCMWithRandomNonce(block)
-	if err != nil {
-		return err
-	}
-	monitor := &tplinkMonitor{Service: s, credentials: sealer}
-	s.tplink = monitor
 	mux.HandleFunc("GET /api/inventory/network/{deviceID}/tplink-credentials", monitor.credentialStatus)
-	mux.HandleFunc("PUT /api/inventory/network/{deviceID}/tplink-credentials", monitor.updateCredential)
-	mux.HandleFunc("DELETE /api/inventory/network/{deviceID}/tplink-credentials", monitor.updateCredential)
-	mux.HandleFunc("GET /api/inventory/network/{deviceID}/tplink-telemetry", monitor.latest)
-	mux.HandleFunc("POST /api/inventory/network/{deviceID}/tplink-test", monitor.refresh)
 	return nil
 }
 
@@ -90,8 +90,9 @@ func (s *tplinkMonitor) credentialStatus(w http.ResponseWriter, r *http.Request)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(struct {
-		Saved bool `json:"saved"`
-	}{Saved: saved})
+		Configured bool `json:"configured"`
+		Saved      bool `json:"saved"`
+	}{Configured: s.credentials != nil, Saved: saved})
 }
 
 func (s *tplinkMonitor) updateCredential(w http.ResponseWriter, r *http.Request) {

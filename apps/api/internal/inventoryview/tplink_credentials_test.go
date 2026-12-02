@@ -26,10 +26,10 @@ func TestTPLinkPasswordStoredEncryptedAndBoundToEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	monitors := networkmonitor.New(pool, authService)
 	key := bytes.Repeat([]byte{1}, 32)
 	setup := func(key []byte) *http.ServeMux {
 		t.Helper()
+		monitors := networkmonitor.New(pool, authService)
 		mux := http.NewServeMux()
 		monitors.Register(mux)
 		if err := monitors.RegisterTPLink(mux, base64.StdEncoding.EncodeToString(key)); err != nil {
@@ -62,15 +62,23 @@ func TestTPLinkPasswordStoredEncryptedAndBoundToEndpoint(t *testing.T) {
 	device := route + "/" + created.ID
 	credentials := device + "/tplink-credentials"
 	test := device + "/tplink-test"
-	saved := func(handler http.Handler, want bool) {
+	checkStatus := func(handler http.Handler, configured, saved bool) {
 		t.Helper()
-		var result struct{ Saved bool }
-		if err := json.Unmarshal(request(handler, "GET", credentials, "", true, "", 200), &result); err != nil || want != result.Saved {
+		var result struct {
+			Configured *bool
+			Saved      bool
+		}
+		if err := json.Unmarshal(request(handler, "GET", credentials, "", true, "", 200), &result); err != nil ||
+			result.Configured == nil || *result.Configured != configured || result.Saved != saved {
 			t.Fatalf("credential status: %+v, %v", result, err)
 		}
 	}
-	saved(mux, false)
+	disabled := setup(nil)
+	request(disabled, "GET", credentials, "", false, "", 401)
+	checkStatus(disabled, false, false)
+	checkStatus(mux, true, false)
 	input := `{"password":"` + password + `"}`
+	request(disabled, "PUT", credentials, input, true, "", 405)
 	request(mux, "POST", test, "", true, "", 409)
 	request(mux, "PUT", credentials, input, false, "", 401)
 	request(mux, "PUT", credentials, input, true, "https://unrelated.example", 403)
@@ -96,7 +104,8 @@ func TestTPLinkPasswordStoredEncryptedAndBoundToEndpoint(t *testing.T) {
 	if _, err = sealer.Open(nil, nil, sealed, []byte("vigara/tplink/"+created.ID+"/192.168.50.1:443")); err == nil {
 		t.Fatal("credential decrypted for a different port")
 	}
-	saved(setup(key), true)
+	checkStatus(setup(key), true, true)
+	checkStatus(disabled, false, true)
 	var due bool
 	if err := pool.QueryRow(ctx, `SELECT tplink_due_at <= now() FROM network_monitors WHERE device_id=$1`, created.ID).Scan(&due); err != nil || !due {
 		t.Fatalf("saving the password did not schedule the initial poll: %v, %v", due, err)
@@ -124,10 +133,10 @@ func TestTPLinkPasswordStoredEncryptedAndBoundToEndpoint(t *testing.T) {
 		t.Fatalf("TP-Link polling did not record a history series: %q, %v", metric, err)
 	}
 	request(mux, "PUT", device, strings.Replace(router, "Fixture router", "Renamed router", 1), true, "", 200)
-	saved(mux, true)
+	checkStatus(mux, true, true)
 	request(mux, "PUT", device, strings.Replace(router, ":80", ":443", 1), true, "", 200)
-	saved(mux, false)
+	checkStatus(mux, true, false)
 	request(mux, "PUT", credentials, input, true, "", 204)
 	request(mux, "DELETE", credentials, "", true, "", 204)
-	saved(mux, false)
+	checkStatus(mux, true, false)
 }
