@@ -49,7 +49,7 @@ export function DeviceMetrics({ device }: { device: Device }) {
     </Group>
     {!!device.collectionErrors?.length && <Alert color="red" title="Collection errors">{device.collectionErrors.map((item, index) => <Text key={`${item.capability}-${index}`} size="sm">{item.capability}: {item.message}</Text>)}</Alert>}
     {saved && <Alert color="green" withCloseButton onClose={() => setSaved(false)}>Metric alert created. You can manage it under Alerts → Rules.</Alert>}
-    {device.source !== 'synology-snmp' && <DeviceMonitoring key={device.id} device={device} range={range} rateUnit={rateUnit} onCreateAlert={(metric) => { setSaved(false); setTarget(metric) }} />}
+    <DeviceMonitoring key={device.id} device={device} range={range} rateUnit={rateUnit} onCreateAlert={(metric) => { setSaved(false); setTarget(metric) }} />
     <HistoryExplorer key={`history-${device.id}`} device={device} range={range} rateUnit={rateUnit} />
     {target && <MetricAlert device={device} metric={target} onClose={() => setTarget(null)} onSaved={() => { setTarget(null); setSaved(true) }} />}
   </Stack>
@@ -193,7 +193,7 @@ function HistoryExplorer({ device, range, rateUnit, onAlertSaved }: { device: De
               data={[...candidates].map(([key, item]) => ({
                 value: key, label: [nameFor(item.name), ...Object.entries(item.labels ?? {}).map(([label, value]) => `${label}=${value}`)].join(' · '),
               }))} disabled={!candidates.size} style={{ flex: '1 1 260px' }} />
-            {device.source !== 'synology-snmp' && <Button leftSection={<IconBellPlus size={16} />} disabled={!selected} onClick={() => { if (selected) { setSaved(false); setTarget(selected) } }}>Create alert</Button>}
+            <Button leftSection={<IconBellPlus size={16} />} disabled={!selected} onClick={() => { if (selected) { setSaved(false); setTarget({ ...selected, displayName: nameFor(selected.name) }) } }}>Create alert</Button>
           </Group>}
           <Checkbox size="xs" label="Normalize each line to 0–100%" checked={normalized || mixedUnits} disabled={mixedUnits} onChange={(event) => setNormalized(event.currentTarget.checked)} />
           <HistoryChart loading={loading} series={chartSeries} history={history} normalized={normalized} rateUnit={rateUnit}

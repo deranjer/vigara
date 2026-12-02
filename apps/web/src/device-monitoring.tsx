@@ -6,7 +6,7 @@ import { type Device } from './device-types'
 import type { MetricTarget } from './metric-alert'
 import { isolatedMetricDot } from './metric-chart-dots'
 import { chartRows, formatMetric, type RateUnit } from './metric-utils'
-import { labelKey, measurementName, monitoringSections, type MonitoringCard } from './monitoring-utils'
+import { labelKey, measurementName, monitoringSections, synologyMonitoringSections, type MonitoringCard } from './monitoring-utils'
 import { trendRefreshMs, trendToHistory, type TrendHistory, type TrendResponse } from './trend-utils'
 
 // `range` ties the held history to the interval it was loaded for, so a different
@@ -72,7 +72,10 @@ function ResourceCard({ card, history, loading, failed, rateUnit, logicalCpus, o
  */
 export function DeviceMonitoring({ device, range, rateUnit, onCreateAlert }: { device: Device; range: string; rateUnit: RateUnit; onCreateAlert: (metric: MetricTarget) => void }) {
   const [retry, setRetry] = useState(0)
-  const sections = useMemo(() => monitoringSections(device.latest?.metrics ?? [], device.latest?.dockerContainers), [device.latest])
+  const sections = useMemo(() => {
+    const metrics = device.latest?.metrics ?? []
+    return device.source === 'synology-snmp' ? synologyMonitoringSections(metrics) : monitoringSections(metrics, device.latest?.dockerContainers)
+  }, [device.latest, device.source])
   const [state, setState] = useState<TrendState>({ range, history: null, loading: true, error: '' })
   useEffect(() => {
     // Refreshing keeps the charts on screen and swaps the data in place; only a new

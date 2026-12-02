@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/deranjer/vigara/apps/api/internal/alerts"
 	"github.com/deranjer/vigara/apps/api/internal/auth"
 	"github.com/deranjer/vigara/apps/api/internal/db"
 	"github.com/deranjer/vigara/apps/api/internal/snmpmonitor"
@@ -177,6 +179,23 @@ func TestSynologyMonitorInventoryAndHistory(t *testing.T) {
 	if healthy.Status != "healthy" || healthy.LastSeenAt == nil || !strings.Contains(string(healthy.Latest), "fixture-model") {
 		t.Fatalf("successful poll did not make the NAS healthy: %+v", healthy)
 	}
+	var trends Trends
+	if err := json.Unmarshal(request(http.MethodGet, "/api/inventory/devices/"+created.ID+"/trends?range=1h", "", "", true, http.StatusOK), &trends); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]float64{"synology_temperature_celsius": 42, "cpu_used_percent": 0, "memory_used_percent": 25} {
+		found := false
+		for _, series := range trends.Series {
+			if series.Name == name {
+				for _, value := range series.Values {
+					found = found || (value != nil && float64(*value) == want)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("expected %s at %g in NAS trends", name, want)
+		}
+	}
 	// Start the real worker with a changed key. It must persist a safe error,
 	// advance the schedule, and keep the last successful check-in.
 	changedKey := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32))
@@ -240,8 +259,8 @@ func TestSynologyMonitorInventoryAndHistory(t *testing.T) {
 	}
 }
 
-func TestTrackedSynologyOIDRetainsNamedHistoryAfterPausing(t *testing.T) {
-	pool := inventoryTestPool(t)
+func TestTrackedSynologyOIDHistoryAndThresholdAlert(t *testing.T) {
+	pool := inventoryTestPool(t, "000010_alert_inbox.up.sql")
 	ctx := context.Background()
 	service := auth.NewService(pool, db.New(pool))
 	session, err := service.CreateFirstUser(ctx, "track-admin", "Track Admin", "correct horse battery", "correct horse battery")
@@ -255,6 +274,7 @@ func TestTrackedSynologyOIDRetainsNamedHistoryAfterPausing(t *testing.T) {
 	mux := http.NewServeMux()
 	NewHandler(pool, service).Register(mux)
 	monitors.Register(mux)
+	alerts.NewHandler(pool, service).Register(mux)
 	request := func(method, path, body string, status int, login bool) []byte {
 		t.Helper()
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -304,6 +324,39 @@ func TestTrackedSynologyOIDRetainsNamedHistoryAfterPausing(t *testing.T) {
 	if err = tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
+	config := func(deviceID string) string {
+		return fmt.Sprintf(`{"deviceId":%q,"metric":%q,"operator":"gte","threshold":50,"exactLabels":true}`, deviceID, metricName)
+	}
+	rulePath := "/api/alerts/rules"
+	createRule := func(deviceID string) string {
+		return `{"name":"Uplink usage","kind":"threshold","config":` + config(deviceID) + "}"
+	}
+	request("POST", rulePath, createRule("00000000-0000-0000-0000-000000000001"), 400, true)
+	var rule alerts.Rule
+	if err := json.Unmarshal(request("POST", rulePath, createRule(monitor.ID), 200, true), &rule); err != nil {
+		t.Fatal(err)
+	}
+	if rule.Config.MetricLabel != "Uplink bytes" || rule.Config.MetricUnit != "By/s" {
+		t.Fatalf("rule lost its display metadata: %+v", rule.Config)
+	}
+	request("PUT", rulePath+"/"+rule.ID, `{"name":"Uplink usage","severity":"critical","config":`+config(monitor.ID)+"}", 200, true)
+	checkIncident := func(status string) {
+		t.Helper()
+		if err := alerts.Evaluate(ctx, pool); err != nil {
+			t.Fatal(err)
+		}
+		var incidents []alerts.Incident
+		if err := json.Unmarshal(request("GET", "/api/alerts/incidents", "", 200, true), &incidents); err != nil {
+			t.Fatal(err)
+		}
+		for _, incident := range incidents {
+			if incident.RuleID == rule.ID && incident.Status == status && incident.Severity == "critical" && strings.Contains(incident.Summary, "Uplink bytes") {
+				return
+			}
+		}
+		t.Fatalf("expected tracked metric incident in %s state: %+v", status, incidents)
+	}
+	checkIncident("firing")
 	request("PATCH", trackedPath+"/"+metricID, `{"enabled":false}`, 204, true)
 	if body := request("GET", trackedPath, "", 200, true); !strings.Contains(string(body), `"enabled":false`) {
 		t.Fatalf("tracking state did not persist: %s", body)
@@ -323,4 +376,19 @@ func TestTrackedSynologyOIDRetainsNamedHistoryAfterPausing(t *testing.T) {
 		t.Fatalf("custom rate did not preserve name, units, or history: %+v", result)
 	}
 	request("PATCH", trackedPath+"/"+metricID, `{"enabled":true}`, 204, true)
+	tx, err = pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	snapshot.ID = "tracked-recovery"
+	snapshot.ObservedAt = snapshot.ObservedAt.Add(30 * time.Second)
+	snapshot.Metrics[0].Value = 20
+	if err = telemetry.RecordServerPoll(ctx, tx, monitor.ID, snapshot, true); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	checkIncident("resolved")
 }

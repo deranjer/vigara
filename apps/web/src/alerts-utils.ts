@@ -9,7 +9,7 @@ export type Incident = {
   startedAt: string; lastObservedAt?: string; resolvedAt?: string; acknowledgedAt?: string; acknowledgedBy?: string; mutedUntil?: string; notes: AlertNote[]
 }
 export type RuleConfig = {
-  deviceId?: string; staleAfterSeconds?: number; metric?: string; operator?: string; threshold?: number; sustainSeconds?: number
+  deviceId?: string; staleAfterSeconds?: number; metric?: string; metricLabel?: string; metricUnit?: string; operator?: string; threshold?: number; sustainSeconds?: number
   graceSeconds?: number; labels?: Record<string, string>; exactLabels?: boolean; policyKey?: string; intervalSeconds?: number
 }
 export type AlertRule = { id: string; name: string; kind: string; enabled: boolean; severity: Severity; config: RuleConfig; createdAt: string }
@@ -103,10 +103,10 @@ export function ruleCondition(rule: Pick<AlertRule, 'kind' | 'config'>): string 
     case 'device_unavailable': return `No check-in for ${seconds(c.staleAfterSeconds)}`
     case 'threshold': {
       const metric = c.metric ?? ''
-      const unit = metricUnit(metric)
+      const unit = c.metricUnit ?? metricUnit(metric)
       const threshold = c.threshold ?? 0
       const value = unit === 'By' && !c.exactLabels ? bytes(threshold) : unit === '%' ? `${threshold}%` : formatMetric(threshold, unit)
-      return `${metricLabels[metric] ?? metric.replaceAll('_', ' ')} ${operatorWords[c.operator ?? ''] ?? c.operator} ${value}${c.sustainSeconds ? ` for ${seconds(c.sustainSeconds)}` : ''}`
+      return `${c.metricLabel ?? metricLabels[metric] ?? metric.replaceAll('_', ' ')} ${operatorWords[c.operator ?? ''] ?? c.operator} ${value}${c.sustainSeconds ? ` for ${seconds(c.sustainSeconds)}` : ''}`
     }
     case 'backup_failure': return `Backup “${c.policyKey}” fails`
     case 'backup_overdue': return `No successful “${c.policyKey}” backup for ${seconds(c.intervalSeconds)}`

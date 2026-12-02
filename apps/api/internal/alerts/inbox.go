@@ -213,6 +213,9 @@ func (h *Handler) updateRule(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, e.Error(), 400)
 			return
 		}
+		if q.Config != nil && !loadRuleMetric(w, ctx, tx, kind, &c) {
+			return
+		}
 		config, _ = json.Marshal(c)
 	}
 	var a Rule

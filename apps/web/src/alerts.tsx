@@ -161,6 +161,7 @@ function RulesTab({ rules, windows, devices, deviceName, act, onExplore, reload 
 }) {
   const [editing, setEditing] = useState<AlertRule | 'new' | null>(null)
   const [addingWindow, setAddingWindow] = useState(false)
+  const editingDevice = editing && editing !== 'new' ? devices.find(device => device.id === editing.config.deviceId) : undefined
   return <Stack gap="lg">
     <Panel title="Rules" actions={<>
       <Button size="xs" variant="default" leftSection={<IconPlus size={14} />} onClick={() => setEditing('new')}>New event rule</Button>
@@ -187,8 +188,8 @@ function RulesTab({ rules, windows, devices, deviceName, act, onExplore, reload 
         </Table.Tr>)}</Table.Tbody></Table>}
     </Panel>
     {editing && (editing !== 'new' && editing.kind === 'threshold' && editing.config.exactLabels && editing.config.deviceId && editing.config.metric
-      ? <MetricAlert rule={editing} device={{ id: editing.config.deviceId, name: deviceName(editing.config.deviceId) }}
-          metric={{ name: editing.config.metric, unit: metricUnit(editing.config.metric), labels: editing.config.labels }}
+      ? <MetricAlert rule={editing} device={{ id: editing.config.deviceId, name: deviceName(editing.config.deviceId), source: editingDevice?.source }}
+          metric={{ name: editing.config.metric, unit: editing.config.metricUnit ?? metricUnit(editing.config.metric), labels: editing.config.labels }}
           onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload() }} />
       : <RuleEditor rule={editing === 'new' ? null : editing} devices={devices} onClose={() => setEditing(null)} act={act} />)}
     {addingWindow && <WindowEditor devices={devices} onClose={() => setAddingWindow(false)} act={act} />}

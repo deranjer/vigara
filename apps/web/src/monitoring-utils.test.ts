@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { labelKey, monitoringSections, type Measurement } from './monitoring-utils'
+import { labelKey, monitoringSections, synologyMonitoringSections, type Measurement } from './monitoring-utils'
 
 const metric = (name: string, labels: Record<string, string> = {}, value = 10): Measurement => ({ name, labels, value, unit: name.includes('percent') ? '%' : name.includes('second') ? 'By/s' : 'By' })
 
 describe('monitoring resource grouping', () => {
+  it('shows the reported standard Synology measurements with exact series labels', () => {
+    const temperature = { ...metric('synology_temperature_celsius', { nas_target: 'nas' }, 42), unit: 'Cel' }
+    const cpu = metric('cpu_used_percent', {}, 0)
+    const memory = metric('memory_used_percent')
+    const [section] = synologyMonitoringSections([cpu, memory, temperature, metric('synology_disk_status')])
+    expect(section?.groups[0]?.cards.map(card => card.trends)).toEqual([[temperature], [cpu], [memory]])
+  })
+
   it('combines free and total capacity and keeps matching Windows disk activity adjacent', () => {
     const sections = monitoringSections([
       metric('filesystem_total_bytes', { mount_path: 'c:\\', filesystem: 'NTFS' }, 100),
