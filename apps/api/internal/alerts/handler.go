@@ -374,6 +374,8 @@ type Config struct {
 	DeviceID          string            `json:"deviceId,omitempty"`
 	StaleAfterSeconds int               `json:"staleAfterSeconds,omitempty"`
 	Metric            string            `json:"metric,omitempty"`
+	MetricLabel       string            `json:"metricLabel,omitempty"`
+	MetricUnit        string            `json:"metricUnit,omitempty"`
 	Operator          string            `json:"operator,omitempty"`
 	Threshold         float64           `json:"threshold,omitempty"`
 	SustainSeconds    int               `json:"sustainSeconds,omitempty"`
@@ -408,8 +410,12 @@ func validateRule(q ruleRequest) error {
 		}
 	case "threshold":
 		_, supported := telemetry.MetricUnit(c.Metric)
-		if !supported || (c.Operator != "gt" && c.Operator != "gte" && c.Operator != "lt" && c.Operator != "lte") || c.Threshold < 0 || math.IsNaN(c.Threshold) || math.IsInf(c.Threshold, 0) || c.SustainSeconds < 0 || c.SustainSeconds > 86400 || c.SustainSeconds+c.GraceSeconds > 86400 || len(c.Labels) > 8 {
-			return errors.New("threshold rule requires a supported metric, operator, non-negative finite threshold, sustainSeconds 0..86400, and at most 8 labels")
+		tracked := isTrackedSNMPMetric(c.Metric)
+		if !(supported || tracked) || (c.Operator != "gt" && c.Operator != "gte" && c.Operator != "lt" && c.Operator != "lte") || (!tracked && c.Threshold < 0) || math.IsNaN(c.Threshold) || math.IsInf(c.Threshold, 0) || c.SustainSeconds < 0 || c.SustainSeconds > 86400 || c.SustainSeconds+c.GraceSeconds > 86400 || len(c.Labels) > 8 {
+			return errors.New("threshold rule requires a supported metric, operator, finite threshold (non-negative for built-in metrics), sustainSeconds 0..86400, and at most 8 labels")
+		}
+		if tracked && (c.DeviceID == "" || !c.ExactLabels || len(c.Labels) != 0) {
+			return errors.New("a tracked SNMP metric requires an exact series on its device")
 		}
 		if c.ExactLabels && c.DeviceID == "" {
 			return errors.New("a series alert requires a device")
@@ -431,6 +437,29 @@ func validateRule(q ruleRequest) error {
 		return errors.New("kind must be device_unavailable, threshold, backup_failure, or backup_overdue")
 	}
 	return nil
+}
+
+func isTrackedSNMPMetric(name string) bool {
+	id, ok := strings.CutPrefix(name, "snmp_custom_")
+	return ok && validUUID(id)
+}
+
+// Tracked OIDs are defined by the device. Save their display metadata with
+// the rule so its threshold and notifications keep the same units.
+func loadRuleMetric(w http.ResponseWriter, ctx context.Context, tx pgx.Tx, kind string, c *Config) bool {
+	c.MetricLabel, c.MetricUnit = "", ""
+	if kind != "threshold" || !isTrackedSNMPMetric(c.Metric) {
+		return true
+	}
+	err := tx.QueryRow(ctx, `SELECT display_name,
+		CASE WHEN kind='counter' THEN COALESCE(NULLIF(unit,''),'1') || '/s' ELSE unit END
+		FROM synology_tracked_metrics WHERE device_id=$1 AND metric_name=$2`, c.DeviceID, c.Metric).Scan(&c.MetricLabel, &c.MetricUnit)
+	if errors.Is(err, pgx.ErrNoRows) {
+		http.Error(w, "tracked SNMP metric does not belong to this device", 400)
+	} else if err != nil {
+		http.Error(w, "could not load tracked SNMP metric", 500)
+	}
+	return err == nil
 }
 func validUUID(v string) bool {
 	if len(v) != 36 {
@@ -497,7 +526,6 @@ func (h *Handler) createRule(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "severity must be warning or critical", 400)
 		return
 	}
-	b, _ := json.Marshal(q.Config)
 	ctx := r.Context()
 	tx, e := h.pool.Begin(ctx)
 	if e != nil {
@@ -518,6 +546,10 @@ func (h *Handler) createRule(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "at most 1000 alert rules are supported", 409)
 		return
 	}
+	if !loadRuleMetric(w, ctx, tx, q.Kind, &q.Config) {
+		return
+	}
+	b, _ := json.Marshal(q.Config)
 	var a Rule
 	e = tx.QueryRow(ctx, `INSERT INTO alert_rules(name,kind,severity,config) VALUES($1,$2,$3,$4) RETURNING id::text,name,kind,enabled,severity,config,created_at`, q.Name, q.Kind, q.Severity, b).Scan(&a.ID, &a.Name, &a.Kind, &a.Enabled, &a.Severity, &b, &a.CreatedAt)
 	if e == nil {
@@ -916,7 +948,6 @@ func evalThreshold(ctx context.Context, tx pgx.Tx, r Rule, now time.Time) error 
 		SELECT i.device_id::text,dv.display_name,t.observed_at,(m->>'value')::double precision,series.labels
 		FROM agent_telemetry t
 		JOIN active_device_telemetry_sources i ON i.id=t.agent_id
-		JOIN telemetry_sources s ON s.id=i.id AND s.monitor_id IS NULL
 		JOIN devices dv ON dv.id=i.device_id
 		CROSS JOIN LATERAL jsonb_array_elements(COALESCE(t.payload->'metrics','[]'::jsonb)) m
 		CROSS JOIN LATERAL (SELECT COALESCE(NULLIF(m->'labels','null'::jsonb),'{}'::jsonb) AS labels) series
@@ -1130,13 +1161,16 @@ func transition(ctx context.Context, tx pgx.Tx, r Rule, dim string, due, known b
 	return nil
 }
 
-var metricNames = map[string]string{"cpu_used_percent": "CPU", "memory_used_percent": "Memory", "memory_available_bytes": "Available memory", "filesystem_free_bytes": "Free disk", "filesystem_total_bytes": "Disk size"}
+var metricNames = map[string]string{"cpu_used_percent": "CPU", "memory_used_percent": "Memory", "memory_available_bytes": "Available memory", "filesystem_free_bytes": "Free disk", "filesystem_total_bytes": "Disk size", "synology_temperature_celsius": "NAS temperature", "synology_disk_temperature_celsius": "Drive temperature"}
 var operatorWords = map[string]string{"gt": "over", "gte": "at or over", "lt": "under", "lte": "at or under"}
 
 // thresholdSummary words a threshold alert: "Memory on nas-01 at 55.7% (alert at or over 40%)",
 // "Free disk on /data on nas-01 at 9.5 GB (alert under 10 GB)".
 func thresholdSummary(c Config, value float64, mount, device string) string {
-	name := metricNames[c.Metric]
+	name := c.MetricLabel
+	if name == "" {
+		name = metricNames[c.Metric]
+	}
 	if name == "" {
 		name = c.Metric
 	}
@@ -1156,7 +1190,10 @@ func thresholdSummary(c Config, value float64, mount, device string) string {
 		}
 	}
 	format := func(v float64) string {
-		unit, _ := telemetry.MetricUnit(c.Metric)
+		unit := c.MetricUnit
+		if unit == "" {
+			unit, _ = telemetry.MetricUnit(c.Metric)
+		}
 		switch unit {
 		case "By":
 			return humanBytes(v)

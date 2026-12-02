@@ -14,9 +14,22 @@ const labels: Record<string, string> = {
   docker_cpu_capacity_used_percent: 'CPU use', docker_memory_usage_bytes: 'Used', docker_memory_limit_bytes: 'Limit',
   docker_memory_used_percent: 'Memory use', docker_network_receive_bytes_per_second: 'Receive', docker_network_transmit_bytes_per_second: 'Send', docker_processes: 'Processes',
   network_check_success: 'Check success', network_check_latency_milliseconds: 'Latency',
+  synology_temperature_celsius: 'NAS temperature', synology_disk_temperature_celsius: 'Drive temperature',
 }
 export function measurementName(name: string) {
   return labels[name] ?? name.replaceAll('_', ' ').replace(/\b\w/g, part => part.toUpperCase())
+}
+
+export function synologyMonitoringSections(metrics: Measurement[]): MonitoringSection[] {
+  const cards = ['synology_temperature_celsius', 'cpu_used_percent', 'memory_used_percent'].flatMap(name =>
+    metrics.filter(metric => metric.name === name).map(metric => ({
+      id: `${name}:${labelKey(metric.labels)}`,
+      title: measurementName(name),
+      metrics: [metric],
+      trends: [metric],
+    })),
+  )
+  return cards.length ? [{ id: 'synology', title: 'NAS utilization and temperature', description: '', groups: [{ id: 'nas', title: '', cards }] }] : []
 }
 
 // Only join volume capacity to I/O when the reported identifiers actually match.
