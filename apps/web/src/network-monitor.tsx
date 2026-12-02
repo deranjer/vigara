@@ -42,6 +42,10 @@ function MonitorForm({ device, onSaved, onCancel }: { device?: Device; onSaved: 
       <TextInput label="Device name" placeholder="Archer BE550" required maxLength={128} value={name} disabled={busy} onChange={(event) => setName(event.currentTarget.value)} />
       <TextInput label="Private IP address" placeholder="192.168.1.1" required maxLength={64} value={address} disabled={busy} onChange={(event) => setAddress(event.currentTarget.value)} />
       <NumberInput label="TCP port" required min={1} max={65535} allowDecimal={false} value={port} disabled={busy} onChange={setPort} />
+      {!device && <Alert color="blue" title="Optional TP-Link monitoring">
+        For read-only telemetry from an Archer BE550, set <code>VIGARA_TPLINK_MASTER_KEY</code> on the Vigara server to 32 random bytes encoded in Base64.
+        After adding the monitor, open its <strong>Settings → TP-Link password</strong> and save the router’s local admin password.
+      </Alert>}
       {error && <Alert color="red">{error}</Alert>}
       {device && saved && <Alert color="green">Monitor settings saved.</Alert>}
       <Group justify="flex-end">
