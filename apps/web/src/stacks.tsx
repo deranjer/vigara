@@ -477,7 +477,7 @@ function StackEditor({ id, projectName, onBack, role, onNavigate, pullOnOpen, dr
 function CleanupPaths({ title, paths }: { title: string; paths: string[] }) {
   return <div>
     <Text size="sm" fw={500}>{title}</Text>
-    <ul style={{ maxHeight: '8rem', overflow: 'auto', paddingInlineStart: '1.5rem', marginBlock: '0.25rem' }}>
+    <ul style={{ paddingInlineStart: '1.5rem', marginBlock: '0.25rem' }}>
       {paths.map((path) => <li key={path}><Code style={{ overflowWrap: 'anywhere' }}>{path}</Code></li>)}
     </ul>
   </div>
