@@ -202,10 +202,11 @@ func TestInvalidInventoryIsIsolatedAndStringsRemainValidUTF8(t *testing.T) {
 	}
 }
 
-func TestInventoryCapIsStableAndExplicit(t *testing.T) {
+func TestInventoryIncludesMoreThan32ContainersInStableOrder(t *testing.T) {
+	const count = 40
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		items := []container{}
-		for i := 40; i > 0; i-- {
+		for i := count; i > 0; i-- {
 			items = append(items, container{ID: fmt.Sprintf("%064x", i), State: "exited"})
 		}
 		_ = json.NewEncoder(w).Encode(items)
@@ -216,8 +217,13 @@ func TestInventoryCapIsStableAndExplicit(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := c.Collect(context.Background())
-	if len(result.Containers) != 32 || len(result.Errors) != 1 || result.Containers[0].ID != fmt.Sprintf("%064x", 1) || result.Containers[31].ID != fmt.Sprintf("%064x", 32) {
-		t.Fatalf("inventory cap or order incorrect: %+v", result)
+	if len(result.Containers) != count || len(result.Errors) != 0 {
+		t.Fatalf("inventory count = %d, errors = %+v", len(result.Containers), result.Errors)
+	}
+	for i, item := range result.Containers {
+		if want := fmt.Sprintf("%064x", i+1); item.ID != want {
+			t.Fatalf("container %d ID = %q, want %q", i, item.ID, want)
+		}
 	}
 }
 

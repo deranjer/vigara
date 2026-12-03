@@ -16,8 +16,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const maxRequestBytes = 1 << 20
-
 type Handler struct {
 	pool  *pgxpool.Pool
 	store Store
@@ -116,7 +114,7 @@ func (h *Handler) authenticatedAgent(w http.ResponseWriter, r *http.Request) (st
 }
 
 func decode(w http.ResponseWriter, r *http.Request, dst any) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBytes)
+	r.Body = http.MaxBytesReader(w, r.Body, protocol.MaxTelemetryRequestBytes)
 	d := json.NewDecoder(r.Body)
 	d.DisallowUnknownFields()
 	if err := d.Decode(dst); err != nil {
@@ -174,10 +172,7 @@ func validate(s protocol.TelemetrySnapshot, agentID string, now time.Time) error
 	if err := s.Host.HardwareInventory.Validate(now); err != nil {
 		return err
 	}
-	if len(s.DockerContainers) > 32 {
-		return errors.New("too many Docker containers")
-	}
-	seenDocker := map[string]bool{}
+	seenDocker := make(map[string]bool, len(s.DockerContainers))
 	for _, c := range s.DockerContainers {
 		if !dockerIDPattern.MatchString(c.ID) || seenDocker[c.ID] || len(c.Name) > 128 || len(c.Image) > 128 || len(c.State) > 32 {
 			return errors.New("invalid Docker container inventory")

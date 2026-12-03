@@ -50,10 +50,13 @@ func TestValidateRejectsBadUnitsAndFutureObservationButAllowsOfflineData(t *test
 	}
 }
 
-func TestValidateAcceptsBoundedDockerInventoryAndUnits(t *testing.T) {
+func TestValidateAcceptsDockerInventoryOver32ContainersAndValidUnits(t *testing.T) {
 	now := time.Now().UTC()
 	s := validSnapshot("agent", "docker", now)
 	s.DockerContainers = []protocol.DockerContainer{{ID: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Name: "web", Image: "demo:latest", State: "running"}}
+	for i := 1; i < 40; i++ {
+		s.DockerContainers = append(s.DockerContainers, protocol.DockerContainer{ID: fmt.Sprintf("%064x", i), State: "exited"})
+	}
 	s.Metrics = []protocol.TelemetryMetric{{Name: "docker_memory_usage_bytes", Value: 1024, Unit: "By", Labels: map[string]string{"container_id": s.DockerContainers[0].ID}}, {Name: "docker_cpu_capacity_used_percent", Value: 25, Unit: "%", Labels: map[string]string{"container_id": s.DockerContainers[0].ID}}}
 	if err := validate(s, "agent", now); err != nil {
 		t.Fatalf("valid Docker snapshot rejected: %v", err)

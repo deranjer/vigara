@@ -119,6 +119,56 @@ func TestTelemetrySnapshotIDsStayStableAcrossRejectedRetries(t *testing.T) {
 	}
 }
 
+func TestFlushTelemetryFitsDockerInventoriesWithinRequestLimit(t *testing.T) {
+	longName := strings.Repeat("a", 128)
+	inventory := make([]protocol.DockerContainer, 3200)
+	for i := range inventory {
+		inventory[i] = protocol.DockerContainer{ID: fmt.Sprintf("%064x", i+1), Name: longName, Image: longName, State: "exited"}
+	}
+	var received []protocol.TelemetrySnapshot
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ContentLength > protocol.MaxTelemetryRequestBytes {
+			t.Errorf("oversized telemetry request: %d bytes", r.ContentLength)
+			http.Error(w, "request too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		var batch protocol.TelemetrySnapshotBatch
+		if err := json.NewDecoder(r.Body).Decode(&batch); err != nil {
+			t.Errorf("decode telemetry batch: %v", err)
+			http.Error(w, "invalid telemetry", http.StatusBadRequest)
+			return
+		}
+		received = append(received, batch.Snapshots...)
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer server.Close()
+	client, err := NewClient(filepath.Join(t.TempDir(), "agent.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.HTTP.Transport = server.Client().Transport
+	client.State = State{ServerURL: server.URL, AgentID: "agent", Credential: "secret", Telemetry: []protocol.TelemetrySnapshot{
+		{ID: "first", DockerContainers: inventory[:1600]},
+		{ID: "second", DockerContainers: inventory[:1600]},
+		{ID: "third", DockerContainers: inventory, Metrics: []protocol.TelemetryMetric{{Name: "uptime_seconds", Value: 42, Unit: "s"}}},
+	}}
+	if err := client.flushTelemetry(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(received) != 3 || len(client.State.Telemetry) != 0 {
+		t.Fatalf("received %d snapshots, %d still queued", len(received), len(client.State.Telemetry))
+	}
+	for i, want := range []string{"first", "second"} {
+		if received[i].ID != want || len(received[i].DockerContainers) != 1600 || len(received[i].Errors) != 0 {
+			t.Fatalf("snapshot %d: ID %q, %d containers, errors %+v", i, received[i].ID, len(received[i].DockerContainers), received[i].Errors)
+		}
+	}
+	last := received[2]
+	if last.ID != "third" || len(last.DockerContainers) != 0 || len(last.Metrics) != 1 || len(last.Errors) != 1 || last.Errors[0].Capability != "docker_inventory" {
+		t.Fatalf("oversized snapshot: ID %q, %d containers, %d metrics, errors %+v", last.ID, len(last.DockerContainers), len(last.Metrics), last.Errors)
+	}
+}
+
 func TestRejectedTelemetryDoesNotBlockNormalPoll(t *testing.T) {
 	pollCalled := false
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
