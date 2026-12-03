@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Alert, Button, Group, PasswordInput, Stack, Table, Text } from '@mantine/core'
+import { Alert, Button, Code, Group, PasswordInput, Stack, Table, Text } from '@mantine/core'
 import { formatDuration } from './metric-utils'
 import { Panel } from './ui'
 
@@ -19,13 +19,17 @@ type Report = {
   issue?: string
 }
 
+type CredentialStatus = { configured?: boolean; saved: boolean }
+
 function useCredentialStatus(deviceId: string) {
   const endpoint = `/api/inventory/network/${encodeURIComponent(deviceId)}/tplink-credentials`
-  const [credential, setCredential] = useState<{ saved: boolean }>()
+  const [credential, setCredential] = useState<CredentialStatus>()
   useEffect(() => {
     const controller = new AbortController()
     void fetch(endpoint, { signal: controller.signal }).then(async (response) => {
-      if (response.ok) setCredential(await response.json() as { saved: boolean })
+      if (!response.ok) return
+      const status = await response.json() as CredentialStatus
+      if (!controller.signal.aborted) setCredential(status)
     }).catch(() => undefined)
     return () => controller.abort()
   }, [endpoint])
@@ -62,6 +66,16 @@ export function TPLinkCredentials({ deviceId }: { deviceId: string }) {
   }
 
   if (!credential) return null
+  if (credential.configured === false) return <Panel title="TP-Link password">
+    <Alert color="yellow" title="Server setup required" role="alert">
+      <Stack gap="xs">
+        <Text size="sm">Vigara needs an encryption key to store the password for a supported TP-Link router.</Text>
+        <Text size="sm">{credential.saved ? 'Restore the original key to keep using the saved password.' : <>Generate a key with <Code>openssl rand -base64 32</Code>.</>}</Text>
+        <Text size="sm">Set the key as <Code>VIGARA_TPLINK_MASTER_KEY</Code> in the Vigara server environment, then restart the service or recreate its container.</Text>
+        <Text size="sm">Return here to enter the router’s local admin password.</Text>
+      </Stack>
+    </Alert>
+  </Panel>
   return <Panel title="TP-Link password">
     <form onSubmit={(event) => { event.preventDefault(); void change('PUT') }}>
       <Stack gap="sm">
