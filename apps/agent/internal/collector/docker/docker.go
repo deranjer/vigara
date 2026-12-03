@@ -23,7 +23,6 @@ import (
 
 const (
 	ModuleID         = "docker_inventory"
-	maxContainers    = 32
 	maxResponseBytes = 1 << 20
 	apiVersion       = "v1.44"
 )
@@ -193,10 +192,6 @@ func (c *Collector) Collect(ctx context.Context) Result {
 		return r
 	}
 	sort.Slice(containers, func(i, j int) bool { return containers[i].ID < containers[j].ID })
-	if len(containers) > maxContainers {
-		fail("docker_inventory", fmt.Errorf("container list capped at %d entries", maxContainers))
-		containers = containers[:maxContainers]
-	}
 	currentSamples := make(map[string]sample, len(containers))
 	for _, item := range containers {
 		if !safeID(item.ID) {

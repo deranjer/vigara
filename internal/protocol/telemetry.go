@@ -2,6 +2,8 @@ package protocol
 
 import "time"
 
+const MaxTelemetryRequestBytes = 1 << 20
+
 // TelemetrySnapshot is a point-in-time host report. Its ID is generated once
 // and retained in the agent's bounded offline queue until the server accepts it.
 type TelemetrySnapshot struct {

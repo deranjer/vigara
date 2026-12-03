@@ -14,7 +14,7 @@ Status: **P0 foundations, P1 (read-only Containers page), P2 (lifecycle actions)
 ## What exists today
 
 - Agents poll outbound every 30 seconds and receive at most one job per poll. This is too slow for logs, stats, or a terminal.
-- The Docker collector is read-only. It reports at most 32 containers and never calls inspect or reads environment variables, mounts, command arguments, or labels.
+- The Docker telemetry collector is read-only. It reports inventory within the Docker API and telemetry payload limits and never calls inspect or reports environment variables, mounts, command arguments, or labels.
 - There is no WebSocket or server-sent-event support, and no terminal library in the web app.
 - Users have a single `admin` role. There is no audit log.
 - The web app switches sections with local state and has no router, so containers cannot be deep-linked yet.

@@ -543,7 +543,33 @@ func (c *Client) flushTelemetry(ctx context.Context) error {
 			count = 5
 		}
 		batch := protocol.TelemetrySnapshotBatch{ProtocolVersion: protocol.CurrentVersion, AgentID: c.State.AgentID, Snapshots: c.State.Telemetry[:count]}
-		if err := c.post(ctx, c.State.ServerURL, "/api/agent/telemetry", c.State.Credential, batch, nil); err != nil {
+		body, err := json.Marshal(batch)
+		if err != nil {
+			return err
+		}
+		for len(body) > protocol.MaxTelemetryRequestBytes && count > 1 {
+			count--
+			batch.Snapshots = batch.Snapshots[:count]
+			body, err = json.Marshal(batch)
+			if err != nil {
+				return err
+			}
+		}
+		if len(body) > protocol.MaxTelemetryRequestBytes && len(batch.Snapshots[0].DockerContainers) > 0 {
+			// Preserve host telemetry if the inventory alone is too large to deliver.
+			snapshot := batch.Snapshots[0]
+			snapshot.DockerContainers = nil
+			snapshot.Errors = append([]protocol.CollectionError{{Capability: "docker_inventory", Message: "inventory omitted because telemetry exceeds the request size limit"}}, snapshot.Errors...)
+			if len(snapshot.Errors) > 128 {
+				snapshot.Errors = snapshot.Errors[:128]
+			}
+			batch.Snapshots = []protocol.TelemetrySnapshot{snapshot}
+			body, err = json.Marshal(batch)
+			if err != nil {
+				return err
+			}
+		}
+		if err := c.post(ctx, c.State.ServerURL, "/api/agent/telemetry", c.State.Credential, json.RawMessage(body), nil); err != nil {
 			return err
 		}
 		c.State.Telemetry = append([]protocol.TelemetrySnapshot(nil), c.State.Telemetry[count:]...)

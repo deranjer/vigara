@@ -34,7 +34,8 @@ and emits CPU percentage and network byte-per-second rates only after a valid,
 monotonic delta exists. CPU percentage is normalized by online CPU capacity
 and therefore stays within the server's 0–100 percent contract.
 
-Inventory is capped at 32 containers in stable ID order. The agent reports
+Inventory includes all containers returned within the Docker API response limit,
+in stable ID order. The agent reports
 container ID, first name, image reference, and state, plus resource gauges for
 memory usage/limit and process count. CPU and network rates are omitted until
 their second sample. A failed container stats request is isolated from other
@@ -45,12 +46,14 @@ inspect and never reads environment variables, mounts, command arguments,
 labels, or secret configuration.
 
 The server stores `dockerContainers` as an optional part of the latest raw
-telemetry snapshot and validates at most 32 unique IDs and bounded strings.
+telemetry snapshot and validates unique IDs and bounded strings. The agent splits
+queued snapshots into requests of up to 1 MiB. If a single snapshot exceeds
+that limit with its Docker inventory, the agent omits the inventory and reports
+a `docker_inventory` collection error with the rest of the snapshot.
 Docker metrics use canonical units `By`, `%`, `1`, and `By/s`; resource series
 carry only the stable container ID label. The Devices detail page shows the
-latest bounded inventory. Upgrade the server before enabling Docker collection:
-older servers reject unknown snapshot fields, while the default-disabled agent
-omits `dockerContainers` entirely.
+latest inventory. Upgrade the server before the agents so it can accept Docker
+inventories with more than 32 containers.
 
 The module requires Docker Engine API v1.44 (Docker Engine 25 or newer). This also supports Engine 29.0–29.2, whose minimum API is v1.44. Older daemons fail as an isolated collection error; the module does not weaken daemon protections.
 
