@@ -32,7 +32,8 @@ jobs:
         if: github.event_name != 'pull_request'
         run: |
           mkdir -p pages-artifact/docs
-          cp -R docs-site/build/. pages-artifact/docs/
+          cp -R docs-site/out/. pages-artifact/docs/
+          touch pages-artifact/.nojekyll
       - uses: actions/upload-pages-artifact@v3
         if: github.event_name != 'pull_request'
         with:

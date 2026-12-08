@@ -1,4 +1,6 @@
-# Users and roles
+---
+title: "Users and roles"
+---
 
 The first account created during setup is an administrator. In **Settings → Users & access**, administrators can create accounts with access to selected resources, or assign one of the three global roles below. Existing global roles retain their permissions.
 

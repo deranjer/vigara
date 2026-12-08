@@ -1,4 +1,6 @@
-# Agent host telemetry
+---
+title: "Agent host telemetry"
+---
 
 Enrolled agents post a bounded `TelemetrySnapshotBatch` to
 `POST /api/agent/telemetry` using their existing bearer credential. The server

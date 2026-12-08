@@ -1,4 +1,6 @@
-# Agent enrollment and services
+---
+title: "Agent enrollment and services"
+---
 
 For dashboard-triggered and automatic client package installation, see
 [Client self updates](client-updates.md).
@@ -94,8 +96,9 @@ credential in its private state file:
 vigara-agent enroll --server https://vigara.example --name "Kitchen PC"
 ```
 
-The agent accepts HTTPS server URLs. HTTP is accepted only for localhost and
-loopback development. Redirects are never followed, which prevents a server
+The agent accepts HTTPS server URLs and loopback HTTP for development. See
+[server addresses and plain HTTP](#server-addresses-and-plain-http) for the
+opt-in private-network HTTP configuration. Redirects are never followed, which prevents a server
 redirect from forwarding the bearer credential to another endpoint. The agent
 polls outbound, reconnects with bounded backoff and jitter, saves complete
 configuration snapshots atomically, and retains up to 500 job reports while

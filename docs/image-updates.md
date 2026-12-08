@@ -1,4 +1,6 @@
-# Container image updates
+---
+title: "Container image updates"
+---
 
 **Docker Stacks → Image updates** monitors all containers discovered on Docker-enabled agents, including external Compose projects and standalone containers. Monitoring never enables deployments. External containers are monitored; operators can explicitly pull and recreate eligible external containers on a manage-capable host.
 

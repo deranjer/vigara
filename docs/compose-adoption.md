@@ -1,8 +1,10 @@
-# Compose discovery and import
+---
+title: "Compose discovery and import"
+---
 
 ## Import from the web UI
 
-After connecting a repository and existing branch in **Compose stacks → Git settings**, choose **Import existing**. The empty stack list also offers this action after Git setup. Select an enrolled Linux device running the current agent with Docker deployment enabled. Discovery is confined to its configured `VIGARA_COMPOSE_MANAGED_ROOT`; the installer uses the shared Compose directory containing the Vigara and Caddy subfolders.
+After connecting a repository and existing branch in **Stacks → Git settings**, choose **Import existing**. The empty stack list also offers this action after Git setup. Select an enrolled Linux device running the current agent with Docker deployment enabled. Discovery is confined to its configured `VIGARA_COMPOSE_MANAGED_ROOT`; the installer uses the shared Compose directory containing the Vigara and Caddy subfolders.
 
 Review each project's original folder, Docker project name, Compose files, and observed storage paths. Review Compose text for inline secrets; environment file contents are deliberately omitted. Download the recovery key and store it securely outside the server, then confirm the review and choose **Import and save to Git**. Repeat for Vigara and Caddy. Import encrypts local dotenv and required service `env_file` inputs, records the existing target, and directly pushes reviewed source files and ciphertext to Git. It does not run Compose, restart containers, or rewrite the original project files. A failed push leaves a registered encrypted draft; open it and retry Save after fixing Git access.
 

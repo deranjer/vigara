@@ -1,4 +1,6 @@
-# Claude and ChatGPT connections
+---
+title: "Claude and ChatGPT connections"
+---
 
 Vigara includes an optional remote MCP server. Claude, ChatGPT, and other MCP
 clients use the same endpoint and sign in with an existing local Vigara account.

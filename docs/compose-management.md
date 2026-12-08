@@ -1,26 +1,16 @@
-# Compose stack and deployment contracts (v1)
+---
+title: "Compose stack and deployment contracts (v1)"
+---
 
-This contract defines portable Git data for Compose stacks, logical server profiles, assignments, and observed releases. Docker Compose remains the service definition language. These files describe desired configuration and its ownership; they do not perform provisioning or deployment. The current implementation issues in ENG-176–184 define adoption, secret editing, Git sync, deployment execution, and recovery separately.
+This contract defines portable Git data for Compose stacks, logical server profiles, assignments, and observed releases. Docker Compose remains the service definition language. These files describe desired configuration and its ownership; they do not perform provisioning or deployment. For the current operator workflow, see [Git-backed stacks](./git-backed-stacks.md) and [Compose import](./compose-adoption.md). The contract below also records intended behavior for capabilities such as fenced host replacement.
 
 ## Starting and stopping deployed stacks
 
-The Compose stacks page has Start and Stop buttons on every card and table row. They change the existing containers for that stack on its assigned device, using the same permission checks and audit trail as container actions. Start resumes paused containers as well. These actions do not apply saved configuration, pull images, create missing containers, or enforce Compose dependency ordering; use Deploy for configuration changes and missing containers.
+The **Stacks** page offers Start and Stop for deployed or imported stacks. These commands act on the existing containers on the assigned device. Start also resumes paused containers. Use **Review & deploy** to apply committed changes or create missing containers.
 
-Start all stacks and Stop all stacks cover every deployed or imported stack across devices, regardless of search, device filters, or pagination. Bulk actions exclude stacks whose ID or Compose project name is `vigara` or `vigara-caddy`. Individual controls remain available for those stacks. Offline devices, incomplete inventories, insufficient permissions, and active deployments are reported instead of being silently skipped, and failures in one stack do not prevent other stacks from being processed.
+In **More stack actions**, **Start all stacks** and **Stop all stacks** apply to the devices selected in the device filter. Without a selection they apply across devices. Search and pagination do not narrow the bulk selection. The confirmation lists which stacks are affected. Bulk actions exclude stacks whose ID or Compose project name is `vigara` or `vigara-caddy`. Individual controls are still available for those stacks.
 
-Runtime chips refresh every ten seconds. Red means observed containers are not all running, or containers are missing from the currently deployed configuration. Offline observations are gray, and incomplete inventories cannot show an all-running green chip. The separate deployment chip continues to describe the last deployment attempt.
-
-Opening a stack provides Start/Stop controls and live container cards in the
-**Containers** tab. The tab's badge shows running/expected containers, including
-missing saved services (for example, red `1/2`). It turns green only when all
-expected containers are running. Unavailable information is gray; a partial
-inventory uses an unknown total rather than claiming all containers are running.
-The badge keeps updating while other tabs are open. Cards include state, health, image, service, exit code, restart count,
-out-of-memory status and the full Docker error when reported. Container details
-and Logs open the existing container views; unsaved editor changes are stored
-as a draft before navigating. Missing services and the latest failed deployment
-are visible without opening a separate tab. Runtime refreshes do not replace
-editor contents or deploy changes.
+Open a stack and select **Containers** in the header to see its containers in the fleet view. The stack's service status comes from live Docker inventory on the target device. The latest deployment result describes the recorded attempt and is shown separately. Open **Activity** to review deployment history and failure details.
 
 Previewing a deployment does not create a revision or a deployment attempt.
 Deploying records a new deployment attempt against the selected saved revision,
@@ -31,9 +21,9 @@ For terminal recovery without the server, see [Starting deployed stacks without 
 
 ## Pulling and changing stack images
 
-Open a saved stack and choose **Pull and recreate stack** to refresh its configured image tags, including `latest`. The preview resolves the tags to exact registry digests. Confirming the preview downloads those reviewed images and runs Compose with `--force-recreate`, retaining existing data volumes. Digest-pinned references keep their exact content. Save draft changes before using this action; an active or uncertain deployment must finish or be reconciled first.
+Open a saved stack and choose **Pull & recreate** to refresh its configured image tags, including `latest`. The preview resolves the tags to exact registry digests. Confirming the preview downloads those reviewed images and runs Compose with `--force-recreate`, retaining existing data volumes. Digest-pinned references keep their exact content. Save draft changes before using this action; an active or uncertain deployment must finish or be reconciled first.
 
-**Browse image tags** lists the stack's services and their resolved image references. Choose a service to browse its registry tags, search the loaded tags, or load additional pages. A known tag can also be entered manually. Registry lookup uses Docker credentials for the agent's service account on the assigned device, including configured credential helpers. Registry failures are shown without exposing credentials.
+**More stack actions → Choose image tags** lists the stack's services and their resolved image references. Choose a service to browse its registry tags, search the loaded tags, or load additional pages. A known tag can also be entered manually. Registry lookup uses Docker credentials for the agent's service account on the assigned device, including configured credential helpers. Registry failures are shown without exposing credentials.
 
 **Save tag and preview deployment** writes the selected image tag into the service's last Compose override and saves it to Git. It then opens a fresh deployment preview with image download and stack recreation enabled. Confirm that preview to redeploy. If Git sync fails, the selection remains in the draft for retry; containers are not changed. Shared YAML anchors and aliases must be edited in Compose files to avoid changing another service unintentionally. Both server and agent must include this feature.
 

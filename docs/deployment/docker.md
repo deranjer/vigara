@@ -1,4 +1,6 @@
-# Docker deployment
+---
+title: "Docker deployment"
+---
 
 The container runs the Vigara API and serves the web UI embedded in the same process. PostgreSQL is a separate service. On startup, the server applies pending migrations embedded in its binary before accepting requests. No migration container or mounted SQL files are required.
 
@@ -39,7 +41,7 @@ file and its keys across restarts and upgrades. The Git cache uses persistent
 storage in both the named-volume and bind-mount layouts.
 
 Once the server is running, sign in at the HTTPS address selected during setup,
-then open **Compose stacks → Git settings → GitHub App → Connect with GitHub**.
+then open **Stacks → More stack actions → Git settings → GitHub App → Connect with GitHub**.
 GitHub creates the App and lets you select the repository. Saves push directly
 to your chosen branch; deployment is a separate action. See the
 [GitHub App setup guide](../git-backed-stacks.md#native-github-app-registration).
@@ -362,6 +364,16 @@ docker compose --env-file .env -f deploy/compose.caddy.example.yml up -d
 
 Point the hostname at your proxy and access the app through HTTPS; secure cookies are enabled. This example requires `caddy-docker-proxy`, which reads Docker labels, rather than a plain Caddy installation. For a different proxy, replace the routing labels with that proxy's configuration. Use the staging example above if you want direct access through a published host port.
 
+### Keep agent connections open during Caddy reloads
+
+Add this label under `services.app.labels`, alongside the existing `caddy.reverse_proxy` label, then redeploy the Vigara app service. With a Caddyfile, set `stream_close_delay 5m` inside the `reverse_proxy` block that serves Vigara. Once the agent connects through the updated route, later config reloads can leave its WebSocket open for up to five minutes. [Caddy streaming settings](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#streaming)
+
+```yaml
+caddy.reverse_proxy.stream_close_delay: "5m"
+```
+
+By default, Caddy closes existing WebSockets on config reload. If a stack delete changes a route managed by `caddy-docker-proxy`, the reload can interrupt the agent's reply while Docker is removing the stack. If Vigara reports that the target device disconnected, compare the agent's `channel disconnected` timestamp with the proxy's config reload log. Check which containers remain before retrying because Docker may already have removed some or all of them.
+
 When replacing an existing deployment, preserve its actual database volume or bind mount rather than switching it to a new empty named volume. Back up the database before changing storage settings.
 
 ## Optional Android file storage
@@ -488,7 +500,7 @@ The host should put the app behind its HTTPS reverse proxy and set `VIGARA_COOKI
 
 ## Import the installer-created stacks
 
-Once Git is connected, open **Compose stacks → Import existing** and select this
+Once Git is connected, open **Stacks → Import existing** and select this
 server's enrolled Docker device. Review and import Vigara and Caddy separately.
 They must reside in their original subfolders under the agent's configured shared
 Compose root. Update an existing agent to the release containing import support;

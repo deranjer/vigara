@@ -1,4 +1,6 @@
-# Retained log search and saved values
+---
+title: "Retained log search and saved values"
+---
 
 Both features require the updated API server and Docker host agent. Older agents continue to support recent logs, but search and capture display an agent-update message. They use the existing authenticated agent channel and Docker API; no host shell is involved.
 

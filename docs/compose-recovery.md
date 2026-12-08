@@ -1,4 +1,6 @@
-# Starting deployed stacks without Vigara
+---
+title: "Starting deployed stacks without Vigara"
+---
 
 After deployment with a recovery-capable agent, each stack's original server
 directory contains an executable `start.sh`. With shell access to that Docker

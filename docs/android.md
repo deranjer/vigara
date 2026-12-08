@@ -1,4 +1,6 @@
-# Android companion
+---
+title: "Android companion"
+---
 
 The native Android companion enrolls through the existing one-use agent token flow, reports a small host telemetry snapshot every six hours, and uploads only files explicitly selected in Android's Storage Access Framework picker. The app does not request broad storage access. It retains each selected document's read grant so WorkManager can reopen it after a reboot; moving or deleting a document, revoking its grant, or removing the app can make it unavailable. Remove a file in the companion to release its local grant; this does not remove copies already committed on the server.
 

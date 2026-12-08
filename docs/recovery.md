@@ -1,4 +1,6 @@
-# Recovery runbook
+---
+title: "Recovery runbook"
+---
 
 This runbook restores Vigara's PostgreSQL data and configuration alongside files protected by Restic. Restic is an independent recovery path: you can use its official command-line client even if Vigara is unavailable. Restic may create and remove normal repository lock files while checking or reading; the recovery steps do not change snapshot contents or restore over original source paths.
 

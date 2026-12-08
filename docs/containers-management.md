@@ -1,6 +1,8 @@
-# Container management plan
+---
+title: "Container management plan"
+---
 
-Status: **P0 foundations, P1 (read-only Containers page), P2 (lifecycle actions), P3 (terminals), and P4 (images, networks, and volumes) implemented; later phases planned**. This document records the design direction for a dedicated Containers area in the web UI. The long-term goal is to replace Portainer's viewing and management features (details, logs, stats, console, lifecycle actions, images, networks, volumes) and to deploy Compose stacks from the web UI. The [Docker inventory module](docker.md) remains read-only today. The P0 foundations (live channel, Docker tiers, roles and audit, deep-linkable routing, and a Containers page that lists connected hosts) are in place; see [users and roles](users-and-roles.md) and the live channel section of the [protocol](protocol.md).
+This page records the original design for container management. Use [Docker inventory and management](./docker.md) for operator procedures, [Git-backed stacks](./git-backed-stacks.md) for Compose, and [Container image updates](./image-updates.md) for update checks and opt-in policies.
 
 ## Decisions
 
@@ -13,12 +15,10 @@ Status: **P0 foundations, P1 (read-only Containers page), P2 (lifecycle actions)
 
 ## What exists today
 
-- Agents poll outbound every 30 seconds and receive at most one job per poll. This is too slow for logs, stats, or a terminal.
-- The Docker telemetry collector is read-only. It reports inventory within the Docker API and telemetry payload limits and never calls inspect or reports environment variables, mounts, command arguments, or labels.
-- There is no WebSocket or server-sent-event support, and no terminal library in the web app.
-- Users have a single `admin` role. There is no audit log.
-- The web app switches sections with local state and has no router, so containers cannot be deep-linked yet.
-- The Compose contract, adoption discovery, SOPS secret handling, and resource preflight exist; deployment execution does not.
+- **Containers** lists containers from connected devices, with search, device and state filters, and **By stack** and **Flat** views. Open a container to see **Logs**, **Overview**, **Stats**, **Terminal**, and **Inspect**. The Overview can link to mounted files when the host and user's access allow it.
+- Lifecycle actions, terminals, and image, network, and volume maintenance depend on the user's permissions and the agent's accepted Docker tier. See [users and roles](./users-and-roles.md) for sharing and audit history.
+- **Stacks** supports importing Compose projects, editing files and encrypted environment inputs, committing changes to Git, and reviewing and deploying a saved revision. Use **Updates** to review image updates.
+- Agents open an outbound WebSocket for live calls and streams alongside their polling loop. Container and device views support direct links. See the [live channel protocol](./protocol.md#live-channel).
 
 ## Architecture
 
@@ -44,7 +44,7 @@ The server reports each agent's enabled tier and refuses requests above it. The 
 
 ### Docker client
 
-Replace the raw REST calls with the official Docker client library. It supports the stream and hijacked-connection handling that exec and attach need. Keep the Engine API minimum version already documented.
+The current agent uses a dedicated HTTP client for the Docker Engine API. See the [Docker guide](./docker.md) for supported endpoints and API versions.
 
 ### Security and audit
 
@@ -55,7 +55,7 @@ Replace the raw REST calls with the official Docker client library. It supports 
 
 ## Phases
 
-Each phase is independently shippable. P1 does not depend on the write tiers.
+These are the original delivery phases. The current workflows are summarized above.
 
 ### P0: Foundations (implemented)
 
@@ -95,7 +95,7 @@ Each phase is independently shippable. P1 does not depend on the write tiers.
 
 ### P6: Later
 
-- Docker events feed, image update detection, registry credentials, redeploy webhooks, app templates, and alerts on container state.
+- The original roadmap considered a Docker events feed, registry credentials, redeploy webhooks, app templates, and alerts on container state. [Image update detection and policy controls](./image-updates.md) are available in **Updates**.
 
 ## Open questions
 

@@ -1,4 +1,6 @@
-# Android mobile client
+---
+title: "Android mobile client"
+---
 
 `apps/mobile` is a native Android (Kotlin, Jetpack Compose) client for a Vigara server. It is separate from the
 [Android companion](android.md), which is an enrolled agent that uploads selected files. The mobile client is an
