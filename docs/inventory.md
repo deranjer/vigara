@@ -1,4 +1,6 @@
-# Device inventory
+---
+title: "Device inventory"
+---
 
 Inventory devices are separate records from agent identities, discovery sources,
 and IP addresses. An agent identity owns a revocable bearer credential. An

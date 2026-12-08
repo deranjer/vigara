@@ -1,4 +1,6 @@
-# Docker inventory module
+---
+title: "Docker inventory module"
+---
 
 For the optional administrator file browser and text editor for bind mounts and local volumes, see [Browse and edit mounted files](docker-files.md).
 
@@ -73,7 +75,7 @@ Collection stays read-only. Management features use separate tiers that the host
 
 A tier takes effect only when both sides agree. The agent offers it because its operator set `VIGARA_DOCKER_MODE`; the server accepts it because the device's enrollment scope includes the matching capability. Choose the scope in the **Add device** dialog ("Container management allowed for this device") or list the capabilities when creating an enrollment token. A report that exceeds the enrollment scope is rejected by the server. In that case the agent logs a warning, stops offering the tiers, and keeps monitoring; re-enroll with the needed access to enable them. An unrecognized `VIGARA_DOCKER_MODE` offers nothing.
 
-These tiers gate the features described in the [container management plan](containers-management.md). Management features are not available yet; the tiers and the live channel are the foundation they build on. Because Docker socket access is effectively root on the host, grant the highest tier only where you need it.
+These tiers control which actions are available in the web app. The live channel connects the server to the agent for management requests. Because Docker socket access is effectively root on the host, grant the highest tier only where you need it.
 
 ## Live container views
 
@@ -81,7 +83,7 @@ With Docker collection enabled, the agent also answers read-only requests from t
 
 | Method | Returns |
 |---|---|
-| `docker.list` | Every container, running or not, with its Compose project and service (up to 2000 per host; the 32-container limit above applies only to telemetry snapshots) |
+| `docker.list` | Running and stopped containers, with their Compose project and service. The live result is capped at 2,000 per host and is marked when truncated |
 | `docker.inspect` | A curated view of one container: state, command, ports, mounts, networks, limits, labels, and environment variable names |
 | `docker.logs` | A stream of log lines (stdout and stderr), following if asked, from the last 100 to 5000 lines |
 | `docker.stats` | A stream of CPU, memory, network, disk, and process readings, about one per second |

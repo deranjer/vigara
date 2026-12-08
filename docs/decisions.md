@@ -1,6 +1,8 @@
-# Deployment and recovery decisions
+---
+title: "Deployment and recovery decisions"
+---
 
-Status: **initial decisions recorded**. These are the user-confirmed choices and the proposed defaults the user asked us to adopt for remaining points. Revisit deferred items when their scope is discussed.
+This register preserves the initial deployment and recovery decisions. For current setup and operation, see [Docker deployment](./deployment/docker.md), [Git-backed stacks](./git-backed-stacks.md), [Notification channels](./notification-channels.md), and the [Recovery runbook](./recovery.md).
 
 ## Decision register
 

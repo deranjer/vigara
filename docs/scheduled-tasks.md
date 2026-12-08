@@ -1,4 +1,6 @@
-# Scheduled server tasks
+---
+title: "Scheduled server tasks"
+---
 
 Administrators can open **Admin → Scheduled tasks** to see every registered
 periodic maintenance task, its enabled/configured state, interval, last start

@@ -1,4 +1,6 @@
-# TP-Link Archer BE550 and RE653BE
+---
+title: "TP-Link Archer BE550 and RE653BE"
+---
 
 ## Identified setup
 

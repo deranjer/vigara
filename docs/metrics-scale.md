@@ -1,4 +1,6 @@
-# Metrics storage scale evaluation
+---
+title: "Metrics storage scale evaluation"
+---
 
 ## What this measures
 

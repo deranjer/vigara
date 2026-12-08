@@ -32,7 +32,7 @@ It checks prerequisites, generates private configuration, and offers Caddy proxy
 labels or direct port access. With approval it can deploy Caddy, then verify HTTPS
 and MCP discovery. See the [setup guide](docs/deployment/docker.md#interactive-linux-setup).
 
-The [documentation site](https://deranjer.github.io/vigara/docs/) is built with Docusaurus from the Markdown files in `docs`. Run `pnpm docs:dev` to preview it locally or `pnpm docs:build` to check the production build. GitHub Actions deploys it to GitHub Pages when changes reach `main`.
+The [documentation site](https://deranjer.github.io/vigara/docs/) is built with Fumadocs from the Markdown files in `docs/`. Run `pnpm docs:dev` and open `http://localhost:3000/vigara/docs/` to preview changes, or run `pnpm docs:build` to generate and check the static site. GitHub Actions deploys it to GitHub Pages when changes reach `main`.
 
 Container builds publish to `ghcr.io/deranjer/vigara`: `main` updates the `staging` tag, and version tags publish numbered releases. See the [Docker deployment guide](docs/deployment/docker.md) for the staging Compose setup, database migrations, and upgrades.
 

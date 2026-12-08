@@ -1,4 +1,6 @@
-# Client self updates
+---
+title: "Client self updates"
+---
 
 Windows x64, Linux x64, and Linux ARM64 agents can install compatible packages
 from their enrolled Vigara server. This does not update the Vigara server,

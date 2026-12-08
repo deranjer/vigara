@@ -1,4 +1,6 @@
-# Backup policies
+---
+title: "Backup policies"
+---
 
 For automatic setup and editable server-managed paths, see [Managed device backups](managed-backups.md). The local-profile workflow below remains supported.
 

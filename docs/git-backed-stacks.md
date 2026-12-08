@@ -1,10 +1,12 @@
-# Git-backed stacks: setup and operation
+---
+title: "Git-backed stacks: setup and operation"
+---
 
-The web UI has a **Compose stacks** section for administrators. **Keep draft** stores an editable draft in Vigara. **Save to branch** validates the stack on its assigned device, commits the raw files, and pushes to the configured Git branch. **Preview deployment** and **Deploy revision** apply an already-pushed commit. Saving never starts containers. Deployment jobs continue if the browser closes.
+Open **Stacks** as an administrator to edit and deploy Git-backed Compose projects. **Review & deploy** shows your changes and offers **Commit only** or **Commit & deploy**. The second option saves the revision and opens the deployment preview. The deployment starts when you confirm it, and the job continues if the browser closes.
 
 ## Web management
 
-The Compose stacks page provides Cards and Table views, search across stack/project/device/status, a device filter, sorting, and 20 stacks per page. Container counts come from the live Docker inventory and are matched by agent plus Compose project; offline or failed inventory is shown as unavailable, and truncated results are labeled as a lower bound. Deployment status reflects the latest recorded Vigara attempt, not an assertion about outside changes.
+The **Stacks** page provides **Cards** and **Table** views on larger screens, search across stack/project/device/status, a device filter, sorting, and 20 stacks per page. Container counts come from the live Docker inventory and are matched by agent plus Compose project; offline or failed inventory is shown as unavailable, and truncated results are labeled as a lower bound. Deployment status reflects the latest recorded Vigara attempt, not an assertion about outside changes.
 
 **Git settings** displays the repository URL, branch and authentication method and can test or save them. Settings are stored in PostgreSQL and override the environment defaults without restarting the app. Choose native **GitHub App** authentication for GitHub, or **Server credentials** for service-account SSH keys and Git credential helpers. The connection test reads the selected branch; branch write access is checked on stack Save. The browser does not accept embedded passwords/tokens or arbitrary local filesystem repositories; the existing environment-configured local test repository can be retained. Finish/discard stored drafts and resolve active or uncertain deployments before switching repository or branch. Switching sources does not migrate stacks or detach their device bindings.
 
@@ -19,7 +21,7 @@ encryption key automatically and saves it in the private deployment `.env`.
 It uses the HTTPS address entered during setup (or the Caddy hostname) for App
 callbacks, forwards the key into the API container, and persists the Git cache
 with the chosen named-volume or bind storage. After startup, follow the printed
-**Compose stacks → Git settings → GitHub App → Connect with GitHub** instructions.
+**Stacks → Git settings → GitHub App → Connect with GitHub** instructions.
 If setup has no HTTPS address yet, set `VIGARA_PUBLIC_URL` in the existing `.env`
 before connecting. Preserve this file and its keys during upgrades; rerunning the
 initial installer is not an upgrade path.
@@ -33,7 +35,7 @@ VIGARA_GITHUB_APP_MASTER_KEY=<base64-encoded random 32-byte key>
 
 Generate the master key with `openssl rand -base64 32`. Keep it in your server's secret configuration, use the same key on every API replica, and back it up separately from PostgreSQL. Keep it unchanged across restarts. The App's RSA private key is encrypted with AES-256-GCM before it is stored in PostgreSQL, including during unfinished registration. Losing the master key requires reconnecting an App; replacing it does not re-encrypt existing credentials. This key is separate from the managed-backup master key. GitHub App setup is disabled when it is unset; server-credential authentication continues to work.
 
-Sign in as a Vigara administrator at the configured HTTPS origin. In **Compose stacks → Git settings**:
+Sign in as a Vigara administrator at the configured HTTPS origin. Open **Stacks → More stack actions → Git settings**.
 
 1. Enter the HTTPS GitHub repository URL, for example `https://github.com/deranjer/vigara-derajnet.git`, and an existing branch such as `main`.
 2. Select **GitHub App**. For an organization-owned App, enter its organization name; otherwise leave the owner field empty.
@@ -213,6 +215,14 @@ The browser can reconnect to deployment history. A server restart or lost channe
 This runner supports image-based Compose services, ordinary networks/volumes, encrypted interpolation files, saved profile bindings and initial exclusive assignments at epoch 1. Profile preflight checks required mounts/devices and preexisting external networks/volumes before preview and apply. It does not create managed resources, execute capability requirements or startup dependency ordering, transfer ownership, or support replicas. It rejects builds, includes, extends, lifecycle hooks, undeclared service `env_file` inputs, file-based configs/secrets, and other service file inputs before Compose can read them. Required service environment files must be declared as encrypted environment mappings. Missing bind directories are permitted when the resolved Compose model enables automatic creation; Compose creates them during deployment, not preview. Parent-relative and interpolated storage sources remain rejected for new targets. Imported targets resolve them against their approved original project directory and use the same Compose creation settings. Private registry access uses the device service account's Docker configuration. Automatic deployment on Git push and transactional rollback are not implemented. The broader [Compose management contract](compose-management.md) describes subsequent capabilities.
 
 Configuration history does not reverse application migrations or restore application data. Backups are separate.
+
+## Delete a stack
+
+Open the stack and choose **Delete stack** from **More stack actions** or the **Settings** tab. A deployment that is running or awaiting reconciliation has to be resolved first. Review the target device, then type the stack ID to confirm.
+
+Vigara asks the device to remove the Compose containers and networks before removing the tracked stack from Git. Docker volumes are kept by default. If the dialog offers volume cleanup, review the eligible volume list before opting in. If Vigara reports that the volumes changed, reopen the dialog to get a fresh preview. If the device is permanently unavailable, **Forget stack** removes Vigara's tracking without shutting down anything still running on the device.
+
+If the device disconnects mid-delete, check the actual container state once the agent reconnects. Docker may already have removed containers even though the stack is still listed in Vigara. For deployments behind Caddy, see [agent connections during Caddy reloads](./deployment/docker.md#keep-agent-connections-open-during-caddy-reloads).
 
 ## Verification
 

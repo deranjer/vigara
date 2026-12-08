@@ -1,4 +1,6 @@
-# Notification delivery
+---
+title: "Notification delivery"
+---
 
 `apps/api/internal/notifications` delivers alert lifecycle events through durable
 per-destination acknowledgments. Call `Initialize(ctx, pool, destinations)`

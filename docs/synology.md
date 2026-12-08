@@ -1,4 +1,6 @@
-# Synology DS923+ monitoring and backup
+---
+title: "Synology DS923+ monitoring and backup"
+---
 
 ## Monitor a NAS from the Vigara server
 

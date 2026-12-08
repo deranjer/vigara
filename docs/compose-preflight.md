@@ -1,4 +1,6 @@
-# Compose resource preflight
+---
+title: "Compose resource preflight"
+---
 
 `go run ./cmd/compose-preflight -input preflight.json` produces a reviewable JSON report. The input contains a reduced Compose resource model and a host snapshot; it must not contain resolved Compose output, environment values, credentials, or raw command output. Unknown input fields are rejected and error text is deliberately generic.
 

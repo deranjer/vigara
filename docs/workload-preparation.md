@@ -1,4 +1,6 @@
-# Workload-aware backup preparation
+---
+title: "Workload-aware backup preparation"
+---
 
 The managed agent can prepare a PostgreSQL logical archive before running a Restic backup. This first workload uses `pg_dump` custom format and checks the resulting archive with `pg_restore --list`. Restic receives the finished archive only after both commands succeed. A preparation error or cancellation fails the job; an older dump is never reused.
 

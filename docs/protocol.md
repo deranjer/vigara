@@ -1,4 +1,6 @@
-# Agent protocol and module contract (v1)
+---
+title: "Agent protocol and module contract (v1)"
+---
 
 This document defines the first server/agent wire contract and the in-process
 contract for built-in modules. The Go representations live in
@@ -105,8 +107,9 @@ invocation state. The runner recovers panics into a failed job result, records
 the error, and proceeds with other work. Modules should not start untracked
 background work or write outside their declared scope.
 
-These contracts describe the planned boundary; they do not claim that transport,
-enrollment, persistence, scheduling, or runtime isolation has been implemented.
+The module interface is a contract for compiled-in providers. See [Agent
+enrollment and services](./agent.md) for setup and [Managed device
+backups](./managed-backups.md) for the scheduled backup workflow.
 
 ## Live channel
 

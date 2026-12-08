@@ -1,4 +1,6 @@
-# Browse and edit mounted files
+---
+title: "Browse and edit mounted files"
+---
 
 Administrators can open **Containers → container → Overview → Mounts → Browse files**, or **Volumes → volume → Browse files**. The browser supports folders, text previews and downloads of the saved text. **Edit text → Review changes → Save file** shows a comparison before writing. Caddyfiles, YAML, JSON, shell and INI files have syntax coloring; syntax coloring does not validate service configuration.
 

@@ -1,4 +1,6 @@
-# Server profiles and assignment manifests
+---
+title: "Server profiles and assignment manifests"
+---
 
 Administrators can open **Compose stacks → Profiles and assignments** to author and save profiles, bind a saved profile to its existing approved device, and activate exclusive assignments at ownership epoch 1. Deployments capture the exact profile and assignment manifests with the stack. Ownership transfer, replicas and automatic resource provisioning remain unavailable. Disabled assignments are preparation only; the existing direct deployment path continues independently of them.
 

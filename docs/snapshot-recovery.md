@@ -1,4 +1,6 @@
-# Local Restic snapshot recovery
+---
+title: "Local Restic snapshot recovery"
+---
 
 For authenticated web snapshot browsing and downloads from server-accessible
 repositories, see [Managed device backups](managed-backups.md). This guide covers

@@ -1,4 +1,6 @@
-# Managed device backups
+---
+title: "Managed device backups"
+---
 
 Vigara can bundle Restic and provision one managed backup profile per Windows or
 Linux device. Administrators select source folders, a repository, and a schedule

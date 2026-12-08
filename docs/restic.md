@@ -1,4 +1,6 @@
-# Restic backup module
+---
+title: "Restic backup module"
+---
 
 The agent includes a `restic.backup` module (`1.0.0`) for local and network-drive repositories. It invokes the locally installed Restic executable with argument arrays, checks the pinned `0.19.1` version before repository access and backup, validates the repository without initializing it, and parses bounded JSON-lines backup output. Output and error messages do not contain command output, repository addresses, credentials, or executable paths.
 

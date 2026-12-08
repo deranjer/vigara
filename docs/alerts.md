@@ -1,4 +1,6 @@
-# Alert rules and lifecycle
+---
+title: "Alert rules and lifecycle"
+---
 
 Vigara stores alert policy separately from raw telemetry. Rules are persisted in `alert_rules`; active and resolved incident state is in `alert_incidents`; each firing and recovery transition is recorded once in `alert_events`. The event table feeds durable, independent Gotify and Discord deliveries when configured. Reading `GET /api/alerts/events` does not acknowledge or deliver events. See [notification channels](notification-channels.md) for configuration and [delivery semantics](notification-delivery.md) for retries and activation behavior.
 

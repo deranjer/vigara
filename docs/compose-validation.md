@@ -1,6 +1,8 @@
-# Compose implementation and validation checkpoint — 2026-10-25
+---
+title: "Compose implementation and validation checkpoint — 2026-10-25"
+---
 
-This checkpoint records implementation and observed validation, not milestone closure.
+This is the validation record from October 25, 2026. Its acceptance gates describe the state at that checkpoint. For current workflows, see [Git-backed stacks](./git-backed-stacks.md), [Compose import](./compose-adoption.md), and [Starting deployed stacks without Vigara](./compose-recovery.md).
 192.168.1.97 is the authorized test environment. 192.168.1.150 is production
 and was used only for a read-only container-name inventory. No production
 configuration or application was changed.
