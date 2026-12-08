@@ -2,6 +2,24 @@ packages:
   - apps/web
   - docs-site
 
+# Temporary exceptions for the versions already locked by the Fumadocs
+# migration. Remove this list once the last release clears the 24-hour window
+# on 2026-12-08 at 13:05 UTC.
+minimumReleaseAgeExclude:
+  - 'fumadocs-core@16.20.0'
+  - 'fumadocs-mdx@16.0.0'
+  - 'fumadocs-ui@16.20.0'
+  - 'next@16.5.1'
+  - '@next/env@16.5.1'
+  - '@next/swc-darwin-arm64@16.5.1'
+  - '@next/swc-darwin-x64@16.5.1'
+  - '@next/swc-linux-arm64-gnu@16.5.1'
+  - '@next/swc-linux-arm64-musl@16.5.1'
+  - '@next/swc-linux-x64-gnu@16.5.1'
+  - '@next/swc-linux-x64-musl@16.5.1'
+  - '@next/swc-win32-arm64-msvc@16.5.1'
+  - '@next/swc-win32-x64-msvc@16.5.1'
+
 allowBuilds:
   core-js: true
   esbuild: true
