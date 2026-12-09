@@ -283,7 +283,8 @@ function StackEditor({ id, projectName, onBack, role, onNavigate, pullOnOpen, dr
   const hasDraft = dirty || !detail.snapshot.commit
   const activeTab = tab === 'changes' && !hasDraft ? 'files' : tab
   const deploymentUnavailable = deployment.snapshot === null || !!deployment.error
-  const activeVersion = fileVersion ?? (deploymentUnavailable ? (detail.snapshot.commit ? 'saved' : 'draft') : 'deployed')
+  const defaultPhoneVersion = deploymentUnavailable ? (detail.snapshot.commit ? 'saved' : 'draft') : 'deployed'
+  const activeVersion = fileVersion ?? (phone ? defaultPhoneVersion : 'draft')
   const { files: visibleFiles, path: selectedFile, content: selectedContent, source: sourceVersion, removed } = stackFileView(activeVersion, {
     deployed: deployment.snapshot?.files ?? emptyFiles, saved: detail.snapshot.files, draft: files,
   }, file, changes)
