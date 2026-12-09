@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -50,6 +51,12 @@ var (
 	ErrDecryptFailed     = errors.New("secret decryption failed")
 	ErrEncryptFailed     = errors.New("secret encryption failed")
 	ErrOutputTooLarge    = errors.New("SOPS output exceeds the configured limit")
+
+	ErrIdentityMissing  = fmt.Errorf("%w: age identity file is missing", ErrDecryptFailed)
+	ErrIdentityUnusable = fmt.Errorf("%w: age identity file cannot be used", ErrDecryptFailed)
+	ErrIdentityMismatch = fmt.Errorf("%w: age identity does not match a recipient", ErrDecryptFailed)
+	ErrInvalidArtifact  = fmt.Errorf("%w: invalid encrypted artifact", ErrDecryptFailed)
+	ErrSOPSUnavailable  = fmt.Errorf("%w: SOPS executable is unavailable", ErrDecryptFailed)
 )
 
 // EncryptDotenv encrypts a dotenv document for the supplied age recipients.
@@ -163,8 +170,8 @@ func ProvisionIdentity(ctx context.Context, ageKeygen, identityRoot string, clas
 	return Identity{Class: class, KeyRef: keyRef, Recipient: recipient, PrivatePath: path}, nil
 }
 
-// DecryptDotenv verifies the SOPS MAC and decrypts using exactly identityFile.
-// All SOPS diagnostics are discarded and only a generic error is returned.
+// DecryptDotenv authenticates the encrypted document using exactly identityFile.
+// Errors describe the failure without including paths or subprocess output.
 func DecryptDotenv(ctx context.Context, sopsBinary, identityFile string, ciphertext []byte) ([]byte, error) {
 	if IsAgeArtifact(ciphertext) {
 		return decryptAgeDotenv(ctx, identityFile, ciphertext)
@@ -179,11 +186,23 @@ func DecryptDotenv(ctx context.Context, sopsBinary, identityFile string, ciphert
 		}
 		args = []string{"--decrypt", "--input-type", "dotenv", "--output-type", "dotenv", "/dev/stdin"}
 	}
+	if identityFile == "" {
+		return nil, ErrIdentityMissing
+	}
 	identityFile, err := filepath.Abs(identityFile)
-	if err != nil || validateIdentityFile(identityFile) != nil {
-		return nil, ErrDecryptFailed
+	if err != nil {
+		return nil, ErrIdentityUnusable
+	}
+	if err := validateIdentityFile(identityFile); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, ErrIdentityMissing
+		}
+		return nil, ErrIdentityUnusable
 	}
 	out, err := runSOPS(ctx, sopsBinary, identityFile, ciphertext, args...)
+	if errors.Is(err, ErrSOPSUnavailable) {
+		return nil, ErrSOPSUnavailable
+	}
 	if err != nil || validateDocument(out) != nil {
 		return nil, ErrDecryptFailed
 	}
@@ -369,7 +388,7 @@ func (b *boundedBuffer) Write(p []byte) (int, error) {
 
 func runSOPS(ctx context.Context, binary, identityFile string, input []byte, args ...string) ([]byte, error) {
 	if binary == "" {
-		return nil, ErrEncryptFailed
+		return nil, ErrSOPSUnavailable
 	}
 	work, err := os.MkdirTemp("", "vigara-sops-")
 	if err != nil {
@@ -387,6 +406,9 @@ func runSOPS(ctx context.Context, binary, identityFile string, input []byte, arg
 	cmd.Stderr = io.Discard
 	cmd.Env = isolatedEnvironment(work, identityFile)
 	if err := cmd.Run(); err != nil {
+		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) || errors.Is(err, exec.ErrDot) {
+			return nil, ErrSOPSUnavailable
+		}
 		if errors.Is(err, ErrOutputTooLarge) {
 			return nil, ErrOutputTooLarge
 		}

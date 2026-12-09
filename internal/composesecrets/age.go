@@ -3,6 +3,7 @@ package composesecrets
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -115,20 +116,29 @@ func decryptAgeDotenv(ctx context.Context, file string, ciphertext []byte) ([]by
 		return nil, ErrDecryptFailed
 	}
 	data, err := os.ReadFile(file)
+	defer clear(data)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, ErrIdentityMissing
+	}
 	if err != nil || len(data) > 8192 {
-		return nil, ErrDecryptFailed
+		return nil, ErrIdentityUnusable
 	}
 	identities, err := age.ParseIdentities(bytes.NewReader(data))
 	if err != nil {
-		return nil, ErrDecryptFailed
+		return nil, ErrIdentityUnusable
 	}
 	r, err := age.Decrypt(armor.NewReader(bytes.NewReader(ciphertext)), identities...)
 	if err != nil {
-		return nil, ErrDecryptFailed
+		var mismatch *age.NoIdentityMatchError
+		if errors.As(err, &mismatch) {
+			return nil, ErrIdentityMismatch
+		}
+		return nil, ErrInvalidArtifact
 	}
 	plain, err := io.ReadAll(io.LimitReader(r, maxDocumentBytes+1))
 	if err != nil || validateDocument(plain) != nil {
-		return nil, ErrDecryptFailed
+		clear(plain)
+		return nil, ErrInvalidArtifact
 	}
 	return plain, nil
 }

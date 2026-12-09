@@ -148,7 +148,25 @@ func TestNewStackEnvironmentProvisionsOnceAndReusesRecovery(t *testing.T) {
 		if w.Code != 200 {
 			t.Fatal("ciphertext draft failed", w.Code, w.Body)
 		}
-		w = call("POST", "/api/stacks/"+id+"/environment/reveal", environmentRequest{Path: encrypted.Path, Source: environmentSource{Version: 2, Digest: stack.Digest(s)}})
+		reveal := environmentRequest{Path: encrypted.Path, Source: environmentSource{Version: 2, Digest: stack.Digest(s)}}
+		editor := api.CentralAgeIdentity
+		wrongEditor := filepath.Join(t.TempDir(), "other.age")
+		if _, err = composesecrets.EnsureAgeIdentity(wrongEditor); err != nil {
+			t.Fatal(err)
+		}
+		for _, failure := range []struct{ identity, message string }{
+			{filepath.Join(t.TempDir(), "missing.age"), "could not find the editor age key file"},
+			{wrongEditor, "is not a recipient"},
+		} {
+			api.CentralAgeIdentity = failure.identity
+			w = call("POST", "/api/stacks/"+id+"/environment/reveal", reveal)
+			if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), failure.message) ||
+				strings.Contains(w.Body.String(), failure.identity) || strings.Contains(w.Body.String(), "synthetic-env-test-secret") {
+				t.Fatal("unexpected reveal failure", w.Code, w.Body)
+			}
+		}
+		api.CentralAgeIdentity = editor
+		w = call("POST", "/api/stacks/"+id+"/environment/reveal", reveal)
 		if w.Code != 200 || !strings.Contains(w.Body.String(), "synthetic-env-test-secret") {
 			t.Fatal("offline reveal failed", w.Code, w.Body)
 		}

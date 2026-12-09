@@ -34,6 +34,9 @@ func validateIdentityFile(path string) error {
 
 func recipientFromIdentityFile(path string) (string, error) {
 	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", os.ErrNotExist
+	}
 	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0400 == 0 || info.Mode().Perm()&0077 != 0 || info.Size() > 4096 {
 		return "", errors.New("identity file is not private")
 	}

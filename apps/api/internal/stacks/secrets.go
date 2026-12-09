@@ -141,7 +141,7 @@ func (a *API) revealEnvironment(w http.ResponseWriter, r *http.Request) {
 	defer clear(plain)
 	if err != nil || len(plain) > 64<<10 || !utf8.Valid(plain) {
 		_ = a.secretAudit(ctx, u, id, "reveal", audit.OutcomeFailure, q)
-		http.Error(w, "Environment reveal failed. Check the configured editor identity and encrypted input.", 422)
+		http.Error(w, environmentRevealError(err), http.StatusUnprocessableEntity)
 		return
 	}
 	if a.secretAudit(ctx, u, id, "reveal", audit.OutcomeSuccess, q) != nil {
@@ -149,6 +149,25 @@ func (a *API) revealEnvironment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respond(w, 200, map[string]any{"path": q.Path, "source": q.Source, "value": string(plain)})
+}
+
+func environmentRevealError(err error) string {
+	switch {
+	case errors.Is(err, composesecrets.ErrIdentityMissing):
+		return "The Vigara server could not find the editor age key file. Check that the persistent key storage is mounted and the editor identity points to it."
+	case errors.Is(err, composesecrets.ErrIdentityUnusable):
+		return "The Vigara server could not use the editor age key file. Check its format, ownership and read permissions."
+	case errors.Is(err, composesecrets.ErrIdentityMismatch):
+		return "The configured editor age key is not a recipient of this encrypted environment file. Check that the server is using the key that was active when this revision was encrypted."
+	case errors.Is(err, composesecrets.ErrInvalidArtifact), errors.Is(err, composesecrets.ErrInvalidDocument):
+		return "The saved environment file is invalid or damaged. Check the encrypted file in this revision."
+	case errors.Is(err, composesecrets.ErrSOPSUnavailable):
+		return "The Vigara server could not run SOPS. Check that SOPS is installed and the server's SOPS executable is configured."
+	case err == nil:
+		return "The decrypted environment must be valid UTF-8 and at most 64 KiB."
+	default:
+		return "Vigara could not decrypt or verify the saved environment file with the configured editor key."
+	}
 }
 
 func (a *API) editEnvironment(w http.ResponseWriter, r *http.Request) {
