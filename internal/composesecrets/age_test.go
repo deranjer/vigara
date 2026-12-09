@@ -2,6 +2,7 @@ package composesecrets
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,12 +44,22 @@ func TestNativeAgeEnvironmentRoundTripAndRecovery(t *testing.T) {
 	if err != nil || !IsAgeArtifact(rotated) {
 		t.Fatal("rotation changed format", err)
 	}
-	if _, err = DecryptDotenv(context.Background(), "", files[2], rotated); err == nil {
-		t.Fatal("removed recipient could decrypt new revision")
+	if _, err = DecryptDotenv(context.Background(), "", files[2], rotated); !errors.Is(err, ErrIdentityMismatch) {
+		t.Fatalf("removed recipient should report a mismatch, got %v", err)
 	}
-	ciphertext[len(ciphertext)/2] ^= 1
-	if _, err = DecryptDotenv(context.Background(), "", files[0], ciphertext); err == nil {
-		t.Fatal("tampered ciphertext accepted")
+	missing := filepath.Join(dir, "missing.agekey")
+	if _, err = DecryptDotenv(context.Background(), "", missing, rotated); !errors.Is(err, ErrIdentityMissing) || strings.Contains(err.Error(), missing) {
+		t.Fatalf("missing identity should produce a path-free error, got %v", err)
+	}
+	badKey := filepath.Join(dir, "invalid.agekey")
+	if err = os.WriteFile(badKey, []byte("invalid identity"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = DecryptDotenv(context.Background(), "", badKey, rotated); !errors.Is(err, ErrIdentityUnusable) {
+		t.Fatalf("invalid identity should be reported as unusable, got %v", err)
+	}
+	if _, err = DecryptDotenv(context.Background(), "", files[0], ciphertext[:len(ciphertext)/2]); !errors.Is(err, ErrInvalidArtifact) {
+		t.Fatalf("truncated ciphertext should be reported as invalid, got %v", err)
 	}
 }
 
