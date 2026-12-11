@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MantineProvider } from '@mantine/core'
-import { McpConnectionGuide, type McpStatus } from './mcp-connections'
+import { McpConnectionGuide, McpConnections, type McpStatus } from './mcp-connections'
 
 function render(status?: McpStatus, error?: string) {
   return renderToStaticMarkup(<MantineProvider><McpConnectionGuide status={status} error={error} admin={false} /></MantineProvider>)
@@ -36,5 +36,15 @@ describe('MCP connection instructions', () => {
     expect(html).toContain('Could not check MCP status.')
     expect(html).not.toContain('MCP disabled')
     expect(html).not.toContain('href="/oauth/connections"')
+  })
+})
+
+describe('MCP deployment instructions', () => {
+  it('offers the editor only to administrators', () => {
+    const renderPage = (admin: boolean) => renderToStaticMarkup(<MantineProvider><McpConnections admin={admin} /></MantineProvider>)
+    const administrator = renderPage(true)
+    expect(administrator).toContain('aria-label="Deployment instructions"')
+    expect(administrator).toContain('Save instructions')
+    expect(renderPage(false)).not.toContain('Save instructions')
   })
 })

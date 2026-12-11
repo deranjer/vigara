@@ -33,13 +33,14 @@ type Accounts interface {
 }
 
 type Handler struct {
-	pool       *pgxpool.Pool
-	accounts   Accounts
-	audit      *audit.Recorder
-	issuer     string
-	mcp        http.Handler
-	csrfKey    []byte
-	management http.Handler
+	pool                   *pgxpool.Pool
+	accounts               Accounts
+	audit                  *audit.Recorder
+	issuer                 string
+	mcp                    http.Handler
+	csrfKey                []byte
+	management             http.Handler
+	deploymentInstructions deploymentInstructionsStore
 }
 
 // ValidateURL requires a stable HTTPS origin. Loopback HTTP is supported only
@@ -60,6 +61,9 @@ func New(pool *pgxpool.Pool, accounts Accounts, recorder *audit.Recorder, issuer
 		return nil, err
 	}
 	h := &Handler{pool: pool, accounts: accounts, audit: recorder, issuer: strings.TrimSuffix(issuer, "/"), csrfKey: randomBytes()}
+	if pool != nil {
+		h.deploymentInstructions = postgresDeploymentInstructions{pool: pool}
+	}
 	h.mcp = mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
 		return h.tools(r.Context().Value(principalKey{}).(principal))
 	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, DisableLocalhostProtection: true})

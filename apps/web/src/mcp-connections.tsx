@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Alert, Anchor, Badge, Button, Card, Code, CopyButton, Group, Stack, Text, Title } from '@mantine/core'
+import { McpDeploymentInstructions } from './mcp-deployment-instructions'
 
 export type McpStatus = { enabled: boolean; serverUrl?: string }
 
@@ -61,5 +62,8 @@ export function McpConnections({ admin }: { admin: boolean }) {
       .catch((cause: unknown) => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'MCP status is unavailable.') })
     return () => controller.abort()
   }, [])
-  return <McpConnectionGuide status={status} error={error} admin={admin} />
+  return <Stack>
+    <McpConnectionGuide status={status} error={error} admin={admin} />
+    {admin && <McpDeploymentInstructions />}
+  </Stack>
 }

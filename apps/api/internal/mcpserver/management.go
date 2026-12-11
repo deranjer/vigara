@@ -67,11 +67,11 @@ var managementOperations = []managementOperation{
 	{"list_stacks", "List Compose stacks, targets and deployment state.", "stacks.deploy", "GET", "/api/stacks", true},
 	{"get_stack", "Read Compose source and your current draft. Requires stackId; optional commit selects history. Source can contain credentials.", "stacks.deploy", "GET", "/api/stacks/{stackId}", true},
 	{"get_stack_history", "Read saved stack revisions. Requires stackId.", "stacks.deploy", "GET", "/api/stacks/{stackId}/history", true},
-	{"get_stack_setup", "List devices and their managed Compose folders.", "stacks.deploy", "GET", "/api/stacks/setup", true},
+	{"get_stack_setup", "List devices, managed Compose folders and current administrator deployment instructions. Call before drafting Compose changes.", "stacks.deploy", "GET", "/api/stacks/setup", true},
 	{"get_stack_settings", "Read Git repository configuration (credentials are masked).", "stacks.deploy", "GET", "/api/stacks/settings", true},
 	{"update_stack_settings", "Configure stack Git repository. body: remote, branch, version (exact version from get_stack_settings). Uses the same validation as the web editor.", "stacks.deploy", "PUT", "/api/stacks/settings", false},
-	{"create_stack", "Create a Compose stack target and initial draft. body: id, name, agentId, projectName. Does not deploy. Read get_stack afterward.", "stacks.deploy", "POST", "/api/stacks", false},
-	{"update_stack_draft", "Edit a stack draft. Requires stackId. body: base (Git commit), files (complete map of relative filenames to contents), version (current draft version; 0 for a new draft). Read get_stack first; retain all files. Plaintext dotenv files are refused.", "stacks.deploy", "PUT", "/api/stacks/{stackId}/draft", false},
+	{"create_stack", "Create a Compose stack target and initial draft. body: id, name, agentId, projectName. Does not deploy. Read get_stack_setup for deployment instructions before drafting Compose, and read get_stack after creation.", "stacks.deploy", "POST", "/api/stacks", false},
+	{"update_stack_draft", "Edit a stack draft. Requires stackId. body: base (Git commit), files (complete map of relative filenames to contents), version (current draft version; 0 for a new draft). Read get_stack and get_stack_setup before drafting Compose changes; retain all files. Plaintext dotenv files are refused.", "stacks.deploy", "PUT", "/api/stacks/{stackId}/draft", false},
 	{"discard_stack_draft", "Discard your draft. Requires stackId and body: version (exact current version).", "stacks.deploy", "DELETE", "/api/stacks/{stackId}/draft", false},
 	{"save_stack", "Validate and save your exact draft to Git. Requires stackId and body: version. Inspect returned state and commit; saving does not deploy.", "stacks.deploy", "POST", "/api/stacks/{stackId}/save", false},
 	{"preview_stack_deployment", "Preview a saved revision and resolve immutable images. Requires stackId and body: commit. Retain the returned token and images for deploy_stack.", "stacks.deploy", "POST", "/api/stacks/{stackId}/plan", false},
@@ -213,7 +213,15 @@ func (h *Handler) addManagementTools(server *mcp.Server, p principal) {
 			} else if response.body.Len() > 0 && json.Unmarshal(response.body.Bytes(), &result) != nil {
 				return nil, nil, errors.New("invalid operation response; read current state before retrying a change")
 			}
-			return nil, map[string]any{"result": result}, nil
+			output := map[string]any{"result": result}
+			if op.name == "get_stack_setup" && h.deploymentInstructions != nil {
+				instructions, err := h.deploymentInstructions.load(ctx)
+				if err != nil {
+					return nil, nil, errors.New("could not load deployment instructions")
+				}
+				output["deploymentInstructions"] = instructions
+			}
+			return nil, output, nil
 		})
 	}
 }
