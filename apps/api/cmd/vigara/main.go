@@ -243,6 +243,9 @@ func main() {
 	router.Use(authService.SessionMiddleware)
 	router.Use(authService.WriteGuard)
 	router.Get("/api/mcp/status", mcpserver.StatusHandler(authService, cfg.MCPURL))
+	deploymentInstructions := mcpserver.DeploymentInstructionsHandler(authService, database.Pool)
+	router.Get("/api/mcp/deployment-instructions", deploymentInstructions)
+	router.Put("/api/mcp/deployment-instructions", deploymentInstructions)
 	var mcpHandler *mcpserver.Handler
 	if cfg.MCPURL != "" {
 		mcpHandler, err = mcpserver.New(database.Pool, authService, auditRecorder, cfg.MCPURL)

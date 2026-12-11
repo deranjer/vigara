@@ -78,6 +78,19 @@ Cloud-backed web and desktop apps both need a cloud-reachable server. Direct
 cross-origin browser JavaScript requests are not supported; web integrations
 should connect through their MCP backend.
 
+## Deployment instructions
+
+Administrators can enter instance-wide Compose guidance under **Account settings →
+Claude and ChatGPT → Deployment instructions**. Describe conventions such as
+container naming and where to put new persistent bind mounts. Clear the field
+and save to remove the guidance.
+
+MCP connections with permission to deploy stacks receive the saved text in
+their initial server instructions. Before drafting Compose changes, call
+`get_stack_setup` to read the current `deploymentInstructions` field, including
+edits made after connecting. The text guides the assistant and is sent to the
+connected client. Keep secrets in the stack's encrypted environment inputs.
+
 ## Connect ChatGPT
 
 1. Open ChatGPT's custom MCP app/plugin setup (developer mode or workspace access
@@ -124,7 +137,7 @@ Client interface names can change. The discovery documents are the source of tru
 | `container_action` | `containers.manage` | Start, stop, restart, pause, unpause, kill or remove a container |
 | `recreate_container`, `pull_docker_image` | `containers.manage` | Recreate a container or pull an image; returns progress when complete |
 | `remove_docker_resource`, `prune_docker_resources` | `containers.manage` | Manage images, networks and volumes; prune supports dry-run previews |
-| `list_stacks`, `get_stack`, `get_stack_history`, `get_stack_setup` | `stacks.deploy` | Compose source, your draft, revisions and deployment targets |
+| `list_stacks`, `get_stack`, `get_stack_history`, `get_stack_setup` | `stacks.deploy` | Compose source, your draft, revisions, deployment targets and current deployment instructions |
 | `create_stack`, `update_stack_draft`, `discard_stack_draft`, `save_stack` | `stacks.deploy` | Create and edit stacks with draft version checks and Git validation |
 | `preview_stack_deployment`, `deploy_stack`, `list_stack_deployments`, `reconcile_stack_deployment` | `stacks.deploy` | Preview exact revisions, queue deployment and check outcomes |
 | `edit_stack_environment` | `stacks.deploy` | Encrypt an environment input for use in a draft |
@@ -167,7 +180,7 @@ Example: `{"agentId":"<uuid>","command":"ls","path":"/srv/stacks"}`.
 
 Stack tools accept `stackId` when targeting an existing stack, and write payloads
 under `body` as documented in each tool's schema. The normal workflow is
-`get_stack` → `update_stack_draft` with the exact draft version → `save_stack` →
+`get_stack_setup` and `get_stack` → `update_stack_draft` with the exact draft version → `save_stack` →
 `preview_stack_deployment` with the saved commit → `deploy_stack` with the exact
 preview token and immutable image map. Poll `list_stack_deployments` afterward;
 queueing a job does not prove deployment succeeded. Git settings require the
