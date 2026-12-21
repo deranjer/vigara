@@ -29,6 +29,7 @@ type resEngine struct {
 
 func newResClient(t *testing.T) (*Client, *resEngine) {
 	t.Helper()
+	configureAnonymousRegistry(t)
 	e := &resEngine{t: t}
 	server := httptest.NewServer(http.HandlerFunc(e.serve))
 	t.Cleanup(server.Close)

@@ -396,6 +396,12 @@ func (r *Runner) commandWithStderr(ctx context.Context, dir string, stderr io.Wr
 	cmd.Dir = dir
 	// Do not interpolate server or agent service secrets into Compose.
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "DOCKER_HOST=" + r.DockerHost, "COMPOSE_DISABLE_ENV_FILE=1", "COMPOSE_ANSI=never", "COMPOSE_PROGRESS=plain"}
+	// Only inherit trusted agent configuration, never interpolated stack secrets.
+	for _, key := range []string{"DOCKER_CONFIG", "USERPROFILE", "SystemRoot"} {
+		if value, ok := os.LookupEnv(key); ok && value != "" {
+			cmd.Env = append(cmd.Env, key+"="+value)
+		}
+	}
 	out := &limitWriter{limit: 2 << 20}
 	cmd.Stdout = out
 	cmd.Stderr = stderr

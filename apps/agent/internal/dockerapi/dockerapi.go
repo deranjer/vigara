@@ -114,6 +114,11 @@ func (e *APIError) Error() string {
 // do issues one request. A 304 (Docker's "already in that state") is returned as a
 // response; 404 becomes ErrNotFound and any other failure an *APIError.
 func (c *Client) do(ctx context.Context, method, path string, query url.Values, body []byte) (*http.Response, error) {
+	return c.doRegistry(ctx, method, path, query, body, "")
+}
+
+// doRegistry accepts only agent-resolved registry authentication for image pulls.
+func (c *Client) doRegistry(ctx context.Context, method, path string, query url.Values, body []byte, registryAuth string) (*http.Response, error) {
 	endpoint := c.base + "/" + apiVersion + path
 	if len(query) > 0 {
 		endpoint += "?" + query.Encode()
@@ -129,7 +134,20 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := c.http.Do(req)
+	client := c.http
+	if registryAuth != "" {
+		if method != http.MethodPost || path != "/images/create" {
+			return nil, ErrBadRequest
+		}
+		req.Header.Set("X-Registry-Auth", registryAuth)
+		// Never forward this non-standard authorization header through redirects.
+		copyClient := *c.http
+		copyClient.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		}
+		client = &copyClient
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
