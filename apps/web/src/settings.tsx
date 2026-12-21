@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Alert, Button, Group, Select, Stack, Text, Title, UnstyledButton } from '@mantine/core'
 import { Account } from './account'
 import type { ShellUser } from './app-shell'
+import { RegistrySettings } from './registry-settings'
 import { GitSettings } from './git-settings'
 import { McpConnections } from './mcp-connections'
 import { NotificationSettingsPanel } from './notification-settings'
@@ -21,6 +22,7 @@ export const settingsSections: Section[] = [
   { id: 'users', label: 'Users & access', group: 'Server', admin: true, title: 'Users & access', detail: 'Who can sign in, which resources they can see, and what they can change.' },
   { id: 'git', label: 'Git repository', group: 'Server', admin: true, title: 'Git repository', detail: 'Where stack Compose files are kept and versioned.' },
   { id: 'profiles', label: 'Stack profiles', group: 'Server', admin: true, title: 'Stack profiles', detail: 'Server roles and which stacks each one runs.' },
+  { id: 'registries', label: 'Container registries', group: 'Server', admin: true, title: 'Container registries', detail: 'Manage write-only registry credentials on a selected Docker device.' },
   { id: 'ai', label: 'AI connections', group: 'Server', admin: false, title: 'AI connections', detail: 'Let Claude or ChatGPT read this server through MCP.' },
   { id: 'agents', label: 'Agents & updates', group: 'Server', admin: true, title: 'Agents & updates', detail: 'This server’s version and whether a newer release is out.' },
   { id: 'tasks', label: 'Scheduled tasks', group: 'Server', admin: true, title: 'Scheduled tasks', detail: 'Maintenance the server runs on its own.' },
@@ -57,6 +59,7 @@ function SectionBody({ id, user, onNavigate, onUserChanged, onSessionExpired }: 
     case 'users': return <UsersSettings currentUserId={user.id} />
     case 'git': return <GitSection onNavigate={onNavigate} />
     case 'profiles': return <ProfilesSection onNavigate={onNavigate} />
+    case 'registries': return <RegistrySettings />
     case 'ai': return <McpConnections admin={user.role === 'admin'} />
     case 'agents': return <AgentsSection onNavigate={onNavigate} />
     case 'tasks': return <ScheduledTasks />

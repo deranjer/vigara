@@ -171,3 +171,39 @@ Registry credentials are not returned through Vigara APIs or MCP; authenticated
 pull errors are sanitized. An HTTP 401/403 means check the token and package
 permissions for that registry. No registry settings or public exposure are
 changed by this feature.
+
+### Managed registry credentials (device-scoped)
+
+Administrators can use Settings → Container registries to test, save/rotate
+or remove a credential on a selected online device. This feature deliberately
+uses the device's encrypted Docker credential helper; Vigara does not keep a
+central reusable copy or store a plaintext Docker auth entry. There is no
+credential reveal or MCP tool. Device selection is explicit for every operation,
+and removing a registry credential affects every image from that registry on
+that device. The device may also have credentials provisioned outside Vigara.
+
+For each participating agent:
+
+1. Configure a supported encrypted Docker credential helper (`pass`,
+   `secretservice`, `osxkeychain`, `wincred`, or `desktop`) and ensure it works
+   non-interactively for that agent's service account. In its Docker config set
+   `credsStore` or use a registry-specific `credHelpers` mapping. A plain
+   `auths` config is deliberately insufficient for managed saves. For example,
+   `{"credHelpers":{"ghcr.io":"pass"}}` requires the Docker pass helper and
+   initialized GPG-backed pass store for the service account.
+2. Set `VIGARA_MANAGED_REGISTRIES=ghcr.io` in its trusted service environment
+   (comma-separated exact registry hosts, no wildcards; Docker Hub is
+   `index.docker.io`). Restart the agent. This is separate from the usual
+   locally enabled Docker manage tier and the server-side enrolled capability.
+3. Connect both browser and agent over HTTPS; insecure HTTP is refused.
+4. Select that device and a full image reference, such as
+   `ghcr.io/owner/package:tag`. Use a read-only registry token. Save verifies
+   access to the image manifest before writing to the existing helper. The
+   token is write-only and never appears in results, audit details, or logs.
+   Rotate by saving a replacement, and verify or remove the stored credential
+   as needed.
+
+Operations are immediate and require an online device. This first implementation
+does not retain central credential profiles, clone a token to several devices,
+schedule rotation, or store token expiration dates. Provision each device
+one at a time. No service stack or registry permission is changed automatically.
