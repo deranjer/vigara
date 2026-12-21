@@ -105,7 +105,7 @@ Actions return Docker's own explanation when it refuses, for example removing a 
 
 **Recreate** builds the replacement while the original keeps running, so a failure to create it, for example because the image is missing or the pull fails, leaves the original untouched. It then stops the original, moves the names, starts the replacement, and waits a couple of seconds to confirm it is still running before removing the original. If anything fails after the swap begins, the replacement is removed and the original is renamed back and started again. Once the swap begins it always finishes or rolls back, even if the browser disconnects. A container that was stopped stays stopped.
 
-The replacement keeps the original's image reference, environment, command, labels, mounts and bind mounts, ports, restart policy, limits, and network attachments (including static addresses and aliases). Docker-assigned values such as the generated hostname, container ID, and dynamic addresses are not copied. Volumes are reused, so data in them carries over. Pulls use no registry credentials, so private registries are not supported yet. Images pinned by digest are not pulled. A container managed by Docker Compose keeps its Compose labels, but recreating it here does not apply changes made to the Compose file; redeploy the stack for that.
+The replacement keeps the original's image reference, environment, command, labels, mounts and bind mounts, ports, restart policy, limits, and network attachments (including static addresses and aliases). Docker-assigned values such as the generated hostname, container ID, and dynamic addresses are not copied. Volumes are reused, so data in them carries over. Pulls support the agent's configured registry credentials. Images pinned by digest are not pulled. A container managed by Docker Compose keeps its Compose labels, but recreating it here does not apply changes made to the Compose file; redeploy the stack for that.
 
 ## Terminals
 
@@ -137,7 +137,7 @@ What "used by" means: it is worked out from the host's container list, so a stop
 
 **Volumes hold data.** Removing or pruning one deletes its contents permanently, and Vigara does not back volumes up. Removing a volume requires typing its name, and pruning volumes requires typing a confirmation such as `delete 3 volumes`. Images, networks, and the built-in networks need no typing because nothing is lost that cannot be recreated.
 
-An image's details show its environment variable **names** only, not their values, because images sometimes carry defaults that are secrets. Image names accepted for a pull are checked on both the server and the agent; an image ID cannot be pulled. Pulls use no registry credentials, so private registries are not supported yet. Pulling, removing, and pruning are recorded in the [audit log](users-and-roles.md#audit-log) as `image.pull`, `image.remove`, `image.prune`, `network.remove`, `network.prune`, `volume.remove`, and `volume.prune`. A preview changes nothing and is not recorded.
+An image's details show its environment variable **names** only, not their values, because images sometimes carry defaults that are secrets. Image names accepted for a pull are checked on both the server and the agent; an image ID cannot be pulled. Pulls support the agent's configured registry credentials. Pulling, removing, and pruning are recorded in the [audit log](users-and-roles.md#audit-log) as `image.pull`, `image.remove`, `image.prune`, `network.remove`, `network.prune`, `volume.remove`, and `volume.prune`. A preview changes nothing and is not recorded.
 
 
 ## Private container registries
@@ -174,36 +174,41 @@ changed by this feature.
 
 ### Managed registry credentials (device-scoped)
 
-Administrators can use Settings → Container registries to test, save/rotate
-or remove a credential on a selected online device. This feature deliberately
-uses the device's encrypted Docker credential helper; Vigara does not keep a
-central reusable copy or store a plaintext Docker auth entry. There is no
-credential reveal or MCP tool. Device selection is explicit for every operation,
-and removing a registry credential affects every image from that registry on
-that device. The device may also have credentials provisioned outside Vigara.
+On native Linux agents with the locally enabled Docker deploy tier and HTTPS
+agent transport, the agent automatically provisions its own private registry
+vault. GHCR and Docker Hub are permitted by default. No SSH, Docker login,
+external credential helper or systemd environment edit is required for these
+registries after upgrading the agent.
 
-For each participating agent:
+1. Open Vigara over HTTPS as an administrator: Settings → Container registries.
+2. Select one or more online Docker devices.
+3. Enter a full image reference (e.g. `ghcr.io/owner/package:tag`), the registry
+   username and a least-privilege read-only token.
+4. Verify & save. Each device verifies the exact image independently and stores
+   the credential only on successful verification. The inventory lists device,
+   registry, username, last verified image/time and access status, never tokens.
+5. Test, rotate or remove through the same form. Removal deletes only the
+   managed credential on a vault-enabled device; existing externally provisioned
+   Docker credentials remain available as fallback.
 
-1. Configure a supported encrypted Docker credential helper (`pass`,
-   `secretservice`, `osxkeychain`, `wincred`, or `desktop`) and ensure it works
-   non-interactively for that agent's service account. In its Docker config set
-   `credsStore` or use a registry-specific `credHelpers` mapping. A plain
-   `auths` config is deliberately insufficient for managed saves. For example,
-   `{"credHelpers":{"ghcr.io":"pass"}}` requires the Docker pass helper and
-   initialized GPG-backed pass store for the service account.
-2. Set `VIGARA_MANAGED_REGISTRIES=ghcr.io` in its trusted service environment
-   (comma-separated exact registry hosts, no wildcards; Docker Hub is
-   `index.docker.io`). Restart the agent. This is separate from the usual
-   locally enabled Docker manage tier and the server-side enrolled capability.
-3. Connect both browser and agent over HTTPS; insecure HTTP is refused.
-4. Select that device and a full image reference, such as
-   `ghcr.io/owner/package:tag`. Use a read-only registry token. Save verifies
-   access to the image manifest before writing to the existing helper. The
-   token is write-only and never appears in results, audit details, or logs.
-   Rotate by saving a replacement, and verify or remove the stored credential
-   as needed.
+The vault uses age-encrypted records and a local identity in the agent's
+private state directory (0700 directory, 0600 files). A local read-only Docker
+credential helper serves authorized registry lookups to the agent and its
+Compose subprocesses. The original Docker config is not modified; its existing
+credentials are used as fallback. The isolated agent Docker config is not a
+copy of all CLI preferences or contexts. The vault protects credentials at rest
+from other ordinary users, not from root, the agent account, or compromise of
+the whole state directory (which includes the key). Protect state backups.
 
-Operations are immediate and require an online device. This first implementation
-does not retain central credential profiles, clone a token to several devices,
-schedule rotation, or store token expiration dates. Provision each device
-one at a time. No service stack or registry permission is changed automatically.
+Explicit local policy remains authoritative: `VIGARA_MANAGED_REGISTRIES` can
+override the default with comma-separated exact HTTPS registry hosts or an
+empty value to disable managed registries. Custom registry hosts require local
+approval. There are no wildcards. Other agent tiers/platforms retain the
+existing opt-in and supported external credential helper requirements; their
+external credential stores cannot be inventoried.
+
+No credential is retained in the server database, logs, stack, browser
+storage or exposed by MCP. The browser sends the token only when saving to
+explicitly chosen online devices. Multi-device results are independent, not a
+transaction; offline assignments and scheduled rotation are not supported.
+No stack deployment or public endpoint is created by a registry operation.
