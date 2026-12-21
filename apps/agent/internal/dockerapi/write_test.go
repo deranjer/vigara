@@ -46,6 +46,7 @@ type fakeEngine struct {
 
 func newFakeEngine(t *testing.T) (*Client, *fakeEngine) {
 	t.Helper()
+	configureAnonymousRegistry(t)
 	e := &fakeEngine{t: t, containers: map[string]*fakeContainer{}, images: map[string]string{"app:1": "sha256:old"}, failures: map[string]func(http.ResponseWriter){}}
 	server := httptest.NewServer(http.HandlerFunc(e.serve))
 	t.Cleanup(server.Close)

@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -52,6 +54,15 @@ func (p *peer) recv() protocol.ChannelFrame {
 // against the given fake Engine, to a fake server and returns the server's end.
 func startAgent(t *testing.T, engine http.Handler, capabilities ...string) *peer {
 	t.Helper()
+	// Fake registries must not see the CI runner's real Docker credentials.
+	dir := t.TempDir()
+	t.Setenv("DOCKER_CONFIG", dir)
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	t.Setenv("REGISTRY_AUTH_FILE", filepath.Join(dir, "absent"))
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"auths":{}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
 	docker := httptest.NewServer(engine)
 	t.Cleanup(docker.Close)
 	api, err := dockerapi.New(docker.URL, docker.Client())

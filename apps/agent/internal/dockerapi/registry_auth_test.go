@@ -15,6 +15,18 @@ import (
 	"github.com/deranjer/vigara/internal/protocol"
 )
 
+func configureAnonymousRegistry(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("DOCKER_CONFIG", dir)
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	t.Setenv("REGISTRY_AUTH_FILE", filepath.Join(dir, "absent"))
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"auths":{}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func configureTestRegistry(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
