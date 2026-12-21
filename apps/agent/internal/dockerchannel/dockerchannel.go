@@ -253,6 +253,7 @@ func RegisterResources(c *channel.Client, api *dockerapi.Client) {
 // RegisterResourceManagement adds pulling, removing, and pruning. Call it only for a
 // host at the manage tier; the channel also refuses these methods below that tier.
 func RegisterResourceManagement(c *channel.Client, api *dockerapi.Client) {
+	registerRegistryCredentials(c)
 	c.Calls[protocol.MethodDockerResourceRemove] = func(ctx context.Context, raw json.RawMessage) (any, error) {
 		var params protocol.DockerResourceParams
 		if err := decode(raw, &params); err != nil {

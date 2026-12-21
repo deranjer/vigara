@@ -26,6 +26,7 @@ func (a *api) registerResources(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/docker/{agent}/{kind}/remove", a.removeResource)
 	mux.HandleFunc("POST /api/docker/{agent}/{kind}/prune", a.pruneResources)
 	mux.HandleFunc("POST /api/docker/{agent}/images/pull", a.pullImage)
+	mux.HandleFunc("POST /api/docker/{agent}/registry/credential", a.registryCredential)
 }
 
 // resourceKinds maps the plural path segment to the resource kind and its list method.

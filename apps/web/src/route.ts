@@ -22,7 +22,7 @@ export function route(section: Section, id: string | null = null, sub: string | 
 }
 
 /** Settings sections, addressed as #/settings/<section>. */
-export const settingsTabs = ['account', 'notifications', 'users', 'git', 'profiles', 'ai', 'agents', 'tasks'] as const
+export const settingsTabs = ['account', 'notifications', 'users', 'git', 'profiles', 'registries', 'ai', 'agents', 'tasks'] as const
 // Settings sections that were renamed when Settings got its own menu.
 const legacySettings: Record<string, SettingsTab> = { server: 'tasks', about: 'agents' }
 export type SettingsTab = (typeof settingsTabs)[number]
