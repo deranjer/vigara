@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -66,7 +68,7 @@ func canonicalRegistry(server string) string {
 	if strings.HasPrefix(server, "https://") {
 		server = strings.TrimSuffix(strings.TrimPrefix(server, "https://"), "/")
 	}
-	if server == "" || strings.ContainsAny(server, "/@?#\\ \t\r\n") || !strings.Contains(server, ".") {
+	if !validRegistryHostname(server) {
 		return ""
 	}
 	ref, err := name.ParseReference(server + "/vigara/credential:latest")
@@ -74,6 +76,44 @@ func canonicalRegistry(server string) string {
 		return ""
 	}
 	return server
+}
+
+// The container registry parser accepts some characters (including '*') that
+// are not valid DNS hostnames. Policy entries must be exact hosts, optionally
+// with a numeric TCP port, never glob patterns or URL components.
+func validRegistryHostname(server string) bool {
+	host := server
+	if strings.Contains(server, ":") {
+		var port string
+		var err error
+		host, port, err = net.SplitHostPort(server)
+		if err != nil || port == "" {
+			return false
+		}
+		for _, c := range port {
+			if c < '0' || c > '9' {
+				return false
+			}
+		}
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 1 || n > 65535 {
+			return false
+		}
+	}
+	if len(host) > 253 || !strings.Contains(host, ".") {
+		return false
+	}
+	for _, label := range strings.Split(host, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, c := range label {
+			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // InitRegistryVault is called only for the explicitly locally enabled deploy

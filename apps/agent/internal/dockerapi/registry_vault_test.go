@@ -25,8 +25,8 @@ func TestRegistryVaultPolicy(t *testing.T) {
 			t.Fatalf("unexpected allowed host %s", host)
 		}
 	}
-	v.Allowed = defaultRegistryPolicy("private.example,*.example,https://evil.example,private.example", true)
-	if len(v.Allowed) != 1 || !v.allowed("private.example") || v.allowed("ghcr.io") {
+	v.Allowed = defaultRegistryPolicy("private.example,*.example,ghcr*.io,https://evil.example,private.example,private.example:5443,private.example:99999,private.example:abc,private..example,foo_bar.example", true)
+	if len(v.Allowed) != 2 || !v.allowed("private.example:5443") || !v.allowed("private.example") || v.allowed("ghcr.io") {
 		t.Fatalf("unexpected explicit policy: %v", v.Allowed)
 	}
 	if len(defaultRegistryPolicy("", true)) != 0 {
