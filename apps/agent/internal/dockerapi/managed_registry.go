@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/deranjer/vigara/internal/protocol"
@@ -22,8 +23,24 @@ import (
 // Managed registry credentials are stored by the local OS credential helper,
 // never in a stack, in the server database, or in Docker's plaintext auths.
 // The device operator explicitly allowlists registries eligible for management.
+var registryVaultMu sync.Mutex
+
 func ManageRegistryCredential(ctx context.Context, p protocol.RegistryCredentialRequest) protocol.RegistryCredentialResult {
-	result := func(state string) protocol.RegistryCredentialResult { return protocol.RegistryCredentialResult{State: state} }
+	result := func(state string) protocol.RegistryCredentialResult {
+		return protocol.RegistryCredentialResult{State: state}
+	}
+	v := currentRegistryVault()
+	if p.Action == "list" {
+		if p.Image != "" || p.Username != "" || p.Token != "" {
+			return result("invalid")
+		}
+		if v == nil {
+			return result("legacy")
+		}
+		registryVaultMu.Lock()
+		defer registryVaultMu.Unlock()
+		return protocol.RegistryCredentialResult{State: "listed", Registries: v.list(), Allowed: v.Allowed}
+	}
 	if !protocol.ValidResourceRef(protocol.KindImage, p.Image) {
 		return result("invalid")
 	}
@@ -32,6 +49,11 @@ func ManageRegistryCredential(ctx context.Context, p protocol.RegistryCredential
 		return result("invalid")
 	}
 	registry := ref.Context().RegistryStr()
+	if v != nil {
+		registryVaultMu.Lock()
+		defer registryVaultMu.Unlock()
+		return manageVaultRegistry(ctx, v, ref, p)
+	}
 	if !registryAllowed(registry, os.Getenv("VIGARA_MANAGED_REGISTRIES")) {
 		return result("not_enabled")
 	}
@@ -182,4 +204,62 @@ func registryManifestAccessible(ctx context.Context, ref name.Reference, credent
 	}
 	defer response.Body.Close()
 	return response.StatusCode == http.StatusOK
+}
+
+func manageVaultRegistry(ctx context.Context, v *registryVault, ref name.Reference, p protocol.RegistryCredentialRequest) protocol.RegistryCredentialResult {
+	result := func(state string) protocol.RegistryCredentialResult {
+		return protocol.RegistryCredentialResult{State: state}
+	}
+	registry := ref.Context().RegistryStr()
+	if !v.allowed(registry) {
+		return result("not_enabled")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	switch p.Action {
+	case "save":
+		if p.Username == "" || p.Token == "" || len(p.Username) > 256 || len(p.Token) > 4096 ||
+			strings.ContainsAny(p.Username, "\r\n\x00") || strings.ContainsAny(p.Token, "\r\n\x00") {
+			return result("invalid")
+		}
+		if !registryManifestAccessible(ctx, ref, &authn.Basic{Username: p.Username, Password: p.Token}) {
+			return result("access_denied")
+		}
+		if v.save(registryVaultRecord{Registry: registry, Username: p.Username, Token: p.Token, Image: p.Image, VerifiedAt: registryTimestamp(), Status: "verified"}) != nil {
+			return result("helper_failed")
+		}
+		return result("saved")
+	case "test":
+		if p.Username != "" || p.Token != "" {
+			return result("invalid")
+		}
+		record, err := v.read(registry)
+		if os.IsNotExist(err) {
+			return result("not_configured")
+		}
+		if err != nil {
+			return result("helper_failed")
+		}
+		state := "access_denied"
+		if registryManifestAccessible(ctx, ref, &authn.Basic{Username: record.Username, Password: record.Token}) {
+			state = "verified"
+			record.Image = p.Image
+			record.VerifiedAt = registryTimestamp()
+		}
+		record.Status = state
+		if v.save(record) != nil {
+			return result("helper_failed")
+		}
+		return result(state)
+	case "remove":
+		if p.Username != "" || p.Token != "" {
+			return result("invalid")
+		}
+		if v.remove(registry) != nil {
+			return result("helper_failed")
+		}
+		return result("removed")
+	default:
+		return result("invalid")
+	}
 }

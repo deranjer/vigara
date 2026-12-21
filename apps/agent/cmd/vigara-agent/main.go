@@ -31,6 +31,15 @@ import (
 )
 
 func main() {
+	if filepath.Base(os.Args[0]) == "docker-credential-vigara" {
+		if err := dockerapi.ServeRegistryHelper(os.Args[1:], os.Stdin, os.Stdout); err != nil {
+			// Docker recognizes this exact absence diagnostic. Other failures
+			// contain no registry response, credential or local path.
+			fmt.Fprintln(os.Stdout, err.Error())
+			os.Exit(1)
+		}
+		return
+	}
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	if err := execute(os.Args[1:], logger); err != nil {
 		logger.Error("agent stopped", "error", err)
@@ -186,6 +195,13 @@ func runAgent(client *agentruntime.Client, logger *slog.Logger) error {
 	return runAsService(func(ctx context.Context) error {
 		logger.Info("agent service started", "agentId", client.State.AgentID)
 		live := agentchannel.NewClient(client.State.ServerURL, client.State.Credential, agentruntime.AgentVersion, client.State.AllowInsecurePrivateHTTP, client.Capabilities, logger)
+		if runtime.GOOS == "linux" && serverurl.IsSecure(client.State.ServerURL) &&
+			strings.EqualFold(strings.TrimSpace(os.Getenv("VIGARA_DOCKER_ENABLED")), "true") &&
+			protocol.DockerTier(live.Capabilities()) == protocol.DockerModeDeploy {
+			if err := dockerapi.InitRegistryVault(client.StatePath); err != nil {
+				logger.Warn("Managed registry vault unavailable; existing Docker credential helpers remain in use")
+			}
+		}
 		registerDocker(live, logger)
 		hostshell.Register(live)
 		guardUpdates(live)

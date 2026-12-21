@@ -32,7 +32,8 @@ func (a *api) registryCredential(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &p) {
 		return
 	}
-	if (p.Action != "save" && p.Action != "test" && p.Action != "remove") || !protocol.ValidResourceRef(protocol.KindImage, p.Image) ||
+	if (p.Action != "save" && p.Action != "test" && p.Action != "remove" && p.Action != "list") ||
+		(p.Action == "list" && p.Image != "") || (p.Action != "list" && !protocol.ValidResourceRef(protocol.KindImage, p.Image)) ||
 		len(p.Username) > 256 || len(p.Token) > 4096 || (p.Action != "save" && (p.Username != "" || p.Token != "")) {
 		http.Error(w, "invalid registry operation", http.StatusBadRequest)
 		return
@@ -49,11 +50,17 @@ func (a *api) registryCredential(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch result.State {
-	case "saved", "verified", "removed":
+	case "saved", "verified", "removed", "listed":
 		event.Outcome = audit.OutcomeSuccess
-	case "invalid", "not_enabled", "helper_required", "helper_failed", "not_configured", "access_denied", "https_required":
+	case "invalid", "not_enabled", "helper_required", "helper_failed", "not_configured", "access_denied", "https_required", "legacy":
 	default:
 		result.State = "invalid"
+	}
+	if p.Action != "list" || result.State != "listed" {
+		result.Registries, result.Allowed = nil, nil
+	} else if len(result.Registries) > 32 || len(result.Allowed) > 32 {
+		result = protocol.RegistryCredentialResult{State: "invalid"}
+		event.Outcome = audit.OutcomeFailure
 	}
 	a.record(r.Context(), event)
 	respond(w, http.StatusOK, result)
