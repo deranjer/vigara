@@ -360,8 +360,15 @@ func (c *Client) rollback(ctx context.Context, st *recreateState) error {
 // failures as an error record inside a successful stream, so those are checked.
 func (c *Client) pull(ctx context.Context, ref string, emit func(protocol.DockerRecreateEvent)) error {
 	emit(protocol.DockerRecreateEvent{Step: protocol.StepPull, Message: "Pulling " + ref + "."})
-	resp, err := c.do(ctx, http.MethodPost, "/images/create", url.Values{"fromImage": {ref}}, nil)
+	registryAuth, err := registryPullAuth(ctx, ref)
 	if err != nil {
+		return err
+	}
+	resp, err := c.doRegistry(ctx, http.MethodPost, "/images/create", url.Values{"fromImage": {ref}}, nil, registryAuth)
+	if err != nil {
+		if registryAuth != "" {
+			return safeRegistryPullError(ctx, err)
+		}
 		return err
 	}
 	defer resp.Body.Close()
@@ -382,11 +389,23 @@ func (c *Client) pull(ctx context.Context, ref string, emit func(protocol.Docker
 			continue
 		}
 		if line.Error != "" {
+			if registryAuth != "" {
+				return errors.New("authenticated registry pull failed; verify image access, credentials and connectivity")
+			}
 			message := line.Error
 			if len(message) > 300 {
 				message = message[:300]
 			}
 			return errors.New(message)
+		}
+		// Authenticated daemon progress is untrusted and can contain registry diagnostics.
+		// Preserve numeric progress, but never relay registry-supplied free text or IDs.
+		if registryAuth != "" {
+			if (line.Status == "Downloading" || line.Status == "Extracting") && time.Since(lastLayerEvent) >= layerEventEvery {
+				lastLayerEvent = time.Now()
+				emit(protocol.DockerRecreateEvent{Step: protocol.StepPullLayer, Message: line.Status, Current: line.ProgressDetail.Current, Total: line.ProgressDetail.Total})
+			}
+			continue
 		}
 		switch {
 		case line.ID != "" && (line.Status == "Downloading" || line.Status == "Extracting"):
@@ -399,6 +418,9 @@ func (c *Client) pull(ctx context.Context, ref string, emit func(protocol.Docker
 		}
 	}
 	if err := scanner.Err(); err != nil && ctx.Err() == nil {
+		if registryAuth != "" {
+			return errors.New("authenticated registry pull progress could not be read")
+		}
 		return err
 	}
 	return ctx.Err()

@@ -138,3 +138,36 @@ What "used by" means: it is worked out from the host's container list, so a stop
 **Volumes hold data.** Removing or pruning one deletes its contents permanently, and Vigara does not back volumes up. Removing a volume requires typing its name, and pruning volumes requires typing a confirmation such as `delete 3 volumes`. Images, networks, and the built-in networks need no typing because nothing is lost that cannot be recreated.
 
 An image's details show its environment variable **names** only, not their values, because images sometimes carry defaults that are secrets. Image names accepted for a pull are checked on both the server and the agent; an image ID cannot be pulled. Pulls use no registry credentials, so private registries are not supported yet. Pulling, removing, and pruning are recorded in the [audit log](users-and-roles.md#audit-log) as `image.pull`, `image.remove`, `image.prune`, `network.remove`, `network.prune`, `volume.remove`, and `volume.prune`. A preview changes nothing and is not recorded.
+
+
+## Private container registries
+
+The agent resolves registry credentials from the Docker credential configuration of
+the account running the agent (including Docker credential helpers). This applies
+to manual image pulls and container recreation, Compose preview/deployment, tag
+browsing and update checks. The Docker Engine receives credentials only on the
+local image-create request for the image's registry. Anonymous pulls continue
+to work when no credential exists.
+
+For GHCR, authenticate using a GitHub classic personal access token with
+`read:packages` access to the private package. Use `docker login ghcr.io -u YOUR_USER`
+interactively as the **agent service account**, or use a supported credential
+helper. Do not paste tokens into a Compose file, shell arguments, or Vigara logs.
+Docker login uses a client-side store, not a daemon-wide credential.
+
+If the service's home directory is inaccessible, provision a service-owned,
+restricted Docker configuration directory and set `DOCKER_CONFIG` in the
+agent's trusted service environment (not a stack environment). On a hardened
+systemd installation a directory under the agent's state directory is a suitable
+location. For example, ensure the directory is accessible to the service and
+use the same directory when logging in and running the agent. Restart the agent
+after changing its service environment. Do not weaken systemd sandboxing.
+Prefer a credential helper compatible with unattended service use; without one
+Docker stores credentials in reversible base64 format, so protect the files.
+
+See [Docker login](https://docs.docker.com/reference/cli/docker/login/) and
+[GitHub Container registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).
+Registry credentials are not returned through Vigara APIs or MCP; authenticated
+pull errors are sanitized. An HTTP 401/403 means check the token and package
+permissions for that registry. No registry settings or public exposure are
+changed by this feature.
