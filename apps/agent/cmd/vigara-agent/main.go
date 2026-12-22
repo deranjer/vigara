@@ -41,6 +41,14 @@ func main() {
 		return
 	}
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	legacy, err := inheritLegacyServiceEnvironment()
+	if err != nil {
+		logger.Error("could not load legacy agent service configuration", "error", err)
+		os.Exit(1)
+	}
+	if legacy {
+		logger.Warn("legacy VIGIRA_ service settings are in use; migrate them to VIGARA_ during maintenance")
+	}
 	if err := execute(os.Args[1:], logger); err != nil {
 		logger.Error("agent stopped", "error", err)
 		os.Exit(1)
