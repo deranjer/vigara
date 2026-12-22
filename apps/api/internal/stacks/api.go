@@ -586,13 +586,65 @@ func (a *API) validate(ctx context.Context, s stack.Snapshot) (stack.Plan, error
 	e = a.Hub.Call(ctx, b.AgentID, protocol.MethodComposeValidate, s, &plan)
 	return plan, e
 }
+
+// refreshPlan reuses image digests from the latest successful deployment for
+// services whose configured source is unchanged. New or edited sources are
+// resolved normally by the agent, even if they weren't explicitly selected.
+func (a *API) refreshPlan(ctx context.Context, s stack.Snapshot, services []string) (stack.Plan, error) {
+	if len(services) == 0 {
+		return a.validate(ctx, s)
+	}
+	var plan stack.Plan
+	_, _, m, err := placement.ResolveRuntime(s)
+	if err != nil {
+		return plan, err
+	}
+	b, err := a.binding(ctx, s.ID, m.ProjectName)
+	if err != nil {
+		return plan, err
+	}
+	var imageBytes, trackingBytes, snapshotBytes []byte
+	err = a.Pool.QueryRow(ctx, `SELECT images,tracking,snapshot FROM stack_deployments WHERE stack_id=$1 AND agent_id=$2 AND project_name=$3 AND status='succeeded' ORDER BY created_at DESC LIMIT 1`, s.ID, b.AgentID, m.ProjectName).Scan(&imageBytes, &trackingBytes, &snapshotBytes)
+	var images, tracking map[string]string
+	if err == nil {
+		var deployed stack.Snapshot
+		if json.Unmarshal(imageBytes, &images) != nil || json.Unmarshal(trackingBytes, &tracking) != nil || json.Unmarshal(snapshotBytes, &deployed) != nil {
+			return plan, stack.ErrInvalid
+		}
+		tracking = recoverImageTracking(deployed, tracking)
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return plan, err
+	}
+	selected := make(map[string]bool, len(services))
+	for _, service := range services {
+		selected[service] = true
+	}
+	reuse := make(map[string]protocol.ComposeImageReuse)
+	for service, image := range images {
+		if !selected[service] && tracking[service] != "" {
+			reuse[service] = protocol.ComposeImageReuse{Source: tracking[service], Image: image}
+		}
+	}
+	err = a.Hub.Call(ctx, b.AgentID, protocol.MethodComposeRefreshPlan, protocol.ComposeRefreshPlanRequest{Snapshot: s, Reuse: reuse}, &plan)
+	if err != nil {
+		return plan, err
+	}
+	for service := range selected {
+		if _, ok := plan.Images[service]; !ok {
+			return plan, stack.ErrInvalid
+		}
+	}
+	return plan, nil
+}
+
 func (a *API) save(w http.ResponseWriter, r *http.Request) {
 	u, ok := a.authorize(w, r, true)
 	if !ok {
 		return
 	}
 	var q struct {
-		Version int64 `json:"version"`
+		Version         int64    `json:"version"`
+		RefreshServices []string `json:"refreshServices,omitempty"`
 	}
 	if !decode(w, r, &q) {
 		return
@@ -614,7 +666,7 @@ func (a *API) save(w http.ResponseWriter, r *http.Request) {
 		fail(w, e)
 		return
 	}
-	if _, e = a.validate(ctx, s); e != nil {
+	if _, e = a.refreshPlan(ctx, s, q.RefreshServices); e != nil {
 		a.record(ctx, u, s.ID, "save", audit.OutcomeFailure, nil)
 		fail(w, e)
 		return
@@ -645,8 +697,9 @@ func (a *API) plan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var q struct {
-		Commit      string `json:"commit"`
-		SourcesOnly bool   `json:"sourcesOnly"`
+		Commit          string   `json:"commit"`
+		SourcesOnly     bool     `json:"sourcesOnly"`
+		RefreshServices []string `json:"refreshServices,omitempty"`
 	}
 	if !decode(w, r, &q) {
 		return
@@ -691,7 +744,7 @@ func (a *API) plan(w http.ResponseWriter, r *http.Request) {
 		respond(w, http.StatusOK, sources)
 		return
 	}
-	plan, e := a.validate(ctx, s)
+	plan, e := a.refreshPlan(ctx, s, q.RefreshServices)
 	if e != nil {
 		fail(w, e)
 		return

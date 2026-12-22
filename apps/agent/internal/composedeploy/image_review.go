@@ -102,3 +102,39 @@ func imageChange(live liveContainerImage, target, targetID string) string {
 	}
 	return "unknown"
 }
+
+// Compose may pull a service tagged latest even under its missing pull policy.
+// Inspect the exact reviewed digest locally instead, and only pass services
+// that need a download to Compose. An explicit platform must also match.
+func (r *Runner) missingPullServices(ctx context.Context, dir string, plan Plan) []string {
+	const format = `{"id":{{json .Id}},"os":{{json .Os}},"architecture":{{json .Architecture}},"variant":{{json .Variant}}}`
+	type localImage struct{ ID, OS, Architecture, Variant string }
+	cache := make(map[string]localImage)
+	var missing []string
+	for _, service := range plan.Services {
+		ref := plan.Images[service]
+		image, checked := cache[ref]
+		if !checked {
+			data, err := r.command(ctx, dir, "image", "inspect", "--format", format, "--", ref)
+			if err == nil {
+				_ = json.Unmarshal(data, &image)
+			}
+			cache[ref] = image
+		}
+		if image.ID == "" {
+			missing = append(missing, service)
+			continue
+		}
+		if platform := plan.Platforms[service]; platform != "" {
+			parts := strings.Split(platform, "/")
+			variant := image.Variant
+			if image.Architecture == "arm64" && variant == "" {
+				variant = "v8"
+			}
+			if len(parts) < 2 || parts[0] != image.OS || parts[1] != image.Architecture || len(parts) == 3 && parts[2] != variant {
+				missing = append(missing, service)
+			}
+		}
+	}
+	return missing
+}

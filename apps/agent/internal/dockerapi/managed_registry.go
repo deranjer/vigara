@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/deranjer/vigara/apps/agent/internal/registry"
 	"github.com/deranjer/vigara/internal/protocol"
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
@@ -26,6 +27,14 @@ import (
 var registryVaultMu sync.Mutex
 
 func ManageRegistryCredential(ctx context.Context, p protocol.RegistryCredentialRequest) protocol.RegistryCredentialResult {
+	result := manageRegistryCredential(ctx, p)
+	if result.State == "saved" || result.State == "removed" || result.State == "verified" {
+		registry.Default.Invalidate(p.Image)
+	}
+	return result
+}
+
+func manageRegistryCredential(ctx context.Context, p protocol.RegistryCredentialRequest) protocol.RegistryCredentialResult {
 	result := func(state string) protocol.RegistryCredentialResult {
 		return protocol.RegistryCredentialResult{State: state}
 	}

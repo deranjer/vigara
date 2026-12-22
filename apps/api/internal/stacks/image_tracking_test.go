@@ -20,7 +20,7 @@ func TestLegacyDeploymentRecoversMonitoringTagsWithoutRedeploy(t *testing.T) {
 	}
 	pin := "@sha256:" + strings.Repeat("a", 64)
 	hub.containers = []protocol.DockerContainerInfo{{ID: "web", Name: "web", Image: "nginx:stable" + pin, Project: "demo", Service: "web"}, {ID: "db", Name: "db", Image: "postgres" + pin, Project: "demo", Service: "db"}}
-	if err := a.checkImageHost(ctx, agent); err != nil {
+	if err := a.checkImageHost(ctx, agent, 360); err != nil {
 		t.Fatal(err)
 	}
 	requests := map[string]string{}
@@ -66,7 +66,7 @@ func TestMonitoringTagOverrideAndTaggedRuntimePin(t *testing.T) {
 	if w := imageCall(mux, "PUT", url, map[string]string{"tag": "17"}); w.Code != 200 {
 		t.Fatal(w.Code, w.Body)
 	}
-	if err := a.checkImageHost(ctx, agent); err != nil {
+	if err := a.checkImageHost(ctx, agent, 360); err != nil {
 		t.Fatal(err)
 	}
 	requests := map[string]string{}
@@ -120,5 +120,44 @@ func TestMonitoringOverrideDoesNotAuthorizeDifferentAutomaticTag(t *testing.T) {
 	var count int
 	if err := a.Pool.QueryRow(ctx, "SELECT count(*) FROM stack_deployments WHERE automatic").Scan(&count); err != nil || count != 0 {
 		t.Fatal(count, err)
+	}
+}
+
+func TestImageCheckRetrySkipsRecentSuccessAndRetriesFailures(t *testing.T) {
+	a, _, _, agent, hub := imageFixture(t)
+	ctx := context.Background()
+	if _, err := a.Pool.Exec(ctx, "INSERT INTO image_update_hosts(agent_id,failures) VALUES($1,1)", agent); err != nil {
+		t.Fatal(err)
+	}
+	hub.containers = []protocol.DockerContainerInfo{
+		{ID: "web", Name: "web", Image: "nginx:stable", Project: "demo", Service: "web"},
+		{ID: "db", Name: "db", Image: "postgres:17", Project: "demo", Service: "db"},
+	}
+	good := hub.checks["web"]
+	good.RunningImage = "nginx:stable"
+	if err := a.storeImageCheck(ctx, agent, good); err != nil {
+		t.Fatal(err)
+	}
+	bad := hub.checks["db"]
+	bad.Status = "unknown"
+	if err := a.storeImageCheck(ctx, agent, bad); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.checkImageHost(ctx, agent, 360); err != nil {
+		t.Fatal(err)
+	}
+	if len(hub.requestedChecks) != 1 || hub.requestedChecks[0].ID != "db" {
+		t.Fatalf("retried successful image: %+v", hub.requestedChecks)
+	}
+	// A success older than the normal scan interval must still be checked.
+	if _, err := a.Pool.Exec(ctx, "UPDATE container_image_updates SET checked_at=now()-interval '7 hours' WHERE container_id='web' AND agent_id=$1", agent); err != nil {
+		t.Fatal(err)
+	}
+	hub.requestedChecks = nil
+	if err := a.checkImageHost(ctx, agent, 360); err != nil {
+		t.Fatal(err)
+	}
+	if len(hub.requestedChecks) != 1 || hub.requestedChecks[0].ID != "web" {
+		t.Fatalf("stale successful image not refreshed: %+v", hub.requestedChecks)
 	}
 }

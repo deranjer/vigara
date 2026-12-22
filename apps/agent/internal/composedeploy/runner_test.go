@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/deranjer/vigara/internal/protocol"
 	"github.com/deranjer/vigara/internal/stack"
 )
 
@@ -319,10 +320,16 @@ func TestModelResolvesImagesAndBindsDigestInToken(t *testing.T) {
 		if !strings.Contains(strings.Join(args, " "), "config --format json") {
 			t.Fatal(args)
 		}
-		if !strings.Contains(strings.Join(args, " "), "--resolve-image-digests") {
-			return []byte(`{"services":{"web":{"image":"nginx:stable"}}}`), nil
+		if strings.Contains(strings.Join(args, " "), "--resolve-image-digests") {
+			t.Fatal("Compose should not perform registry lookups")
 		}
-		return []byte(`{"services":{"web":{"image":"` + testImage + `"}}}`), nil
+		return []byte(`{"services":{"web":{"image":"nginx:stable"}}}`), nil
+	}
+	r.resolveImage = func(_ context.Context, source string) (string, error) {
+		if source != "nginx:stable" {
+			t.Fatal(source)
+		}
+		return testImage, nil
 	}
 	p, err := r.model(context.Background(), s, r.Targets["demo"], m)
 	if err != nil || p.Images["web"] != testImage || p.Tracking["web"] != "nginx:stable" {
@@ -340,6 +347,7 @@ func TestModelRejectsUnresolvedOrUnsupportedImages(t *testing.T) {
 		r := testRunner(t)
 		s := testSnapshot()
 		m, _ := stack.Validate(s)
+		r.resolveImage = func(_ context.Context, ref string) (string, error) { return ref, nil }
 		r.runCommand = func(context.Context, string, ...string) ([]byte, error) {
 			b, _ := json.Marshal(map[string]any{"services": map[string]any{"web": map[string]string{"image": image}}})
 			return b, nil
@@ -376,5 +384,56 @@ func TestPinnedModelUsesExactImageOverrideWithoutTagResolution(t *testing.T) {
 	}
 	if _, err := r.modelWithImages(context.Background(), s, r.Targets["demo"], m, map[string]string{"other": testImage}); err == nil {
 		t.Fatal("different service set accepted")
+	}
+}
+
+func TestSelectivePreviewResolvesOnlyChangedAndSelectedImages(t *testing.T) {
+	r := testRunner(t)
+	s := testSnapshot()
+	m, err := stack.Validate(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := "postgres:17@sha256:" + strings.Repeat("b", 64)
+	pinned := "ghcr.io/example/api@sha256:" + strings.Repeat("d", 64)
+	r.runCommand = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		if strings.Contains(strings.Join(args, " "), "--resolve-image-digests") {
+			t.Fatal("Compose resolved unrelated images")
+		}
+		return []byte(`{"services":{"web":{"image":"nginx:stable"},"db":{"image":"postgres:17"},"api":{"image":"` + pinned + `"},"new":{"image":"redis:8"}}}`), nil
+	}
+	var resolved []string
+	r.resolveImage = func(_ context.Context, ref string) (string, error) {
+		resolved = append(resolved, ref)
+		return ref + "@sha256:" + strings.Repeat("c", 64), nil
+	}
+	plan, err := r.composeModel(context.Background(), s, r.Targets["demo"], m, nil, false, map[string]protocol.ComposeImageReuse{
+		"db":  {Source: "postgres:17", Image: previous},
+		"new": {Source: "redis:7", Image: "redis:7@sha256:" + strings.Repeat("e", 64)},
+	})
+	if err != nil || plan.Images["db"] != previous || plan.Images["api"] != pinned || strings.Join(resolved, ",") != "redis:8,nginx:stable" || plan.Tracking["db"] != "postgres:17" {
+		t.Fatalf("plan=%+v resolved=%v error=%v", plan, resolved, err)
+	}
+}
+
+func TestPullOnlyMissingReviewedImages(t *testing.T) {
+	r := testRunner(t)
+	digest := "@sha256:" + strings.Repeat("a", 64)
+	plan := Plan{Services: []string{"api", "db", "vpn", "worker"}, Images: map[string]string{"api": "ghcr.io/deranjer/finara" + digest, "db": "postgres:17" + digest, "vpn": "tailscale/tailscale:latest" + digest, "worker": "postgres:17" + digest}, Platforms: map[string]string{"worker": "linux/arm64"}}
+	var inspected []string
+	r.runCommand = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		if len(args) < 3 || args[0] != "image" || args[1] != "inspect" {
+			t.Fatal(args)
+		}
+		ref := args[len(args)-1]
+		inspected = append(inspected, ref)
+		if ref == plan.Images["api"] {
+			return nil, errors.New("image absent")
+		}
+		return []byte(`{"id":"sha256:local","os":"linux","architecture":"amd64","variant":""}`), nil
+	}
+	missing := r.missingPullServices(context.Background(), r.Targets["demo"].Directory, plan)
+	if strings.Join(missing, ",") != "api,worker" || len(inspected) != 3 {
+		t.Fatalf("missing=%v inspected=%v", missing, inspected)
 	}
 }

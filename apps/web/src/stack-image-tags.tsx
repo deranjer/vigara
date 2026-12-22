@@ -42,7 +42,7 @@ export function StackImageTags({ id, images, busy, onSelect }: { id: string; ima
   let selected = ''
   try { if (image && tag) selected = imageWithTag(image, tag) } catch { /* Invalid manual tags disable saving. */ }
   return <Stack>
-    <Text size="sm">Choose a tag for a service. Saving records the image in Git, then opens a preview to pull the image and recreate the stack.</Text>
+    <Text size="sm">Choose a tag for a service. Saving records the image in Git, then opens a preview to refresh that service’s image. Other unchanged images keep their deployed digests.</Text>
     <Select label="Service" data={Object.keys(images).sort()} value={service} onChange={setService} disabled={busy} />
     {image && <Text size="sm" style={{ overflowWrap: 'anywhere' }}>Current image: {image}</Text>}
     {error && <Alert color="yellow" title="Tag lookup unavailable">{error}</Alert>}

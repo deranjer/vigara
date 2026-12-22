@@ -103,7 +103,7 @@ func TestImageSourcesDoNotResolveOrPullCurrentTags(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := r.composeModel(context.Background(), s, r.Targets[s.ID], m, nil, true)
+	plan, err := r.composeModel(context.Background(), s, r.Targets[s.ID], m, nil, true, nil)
 	if err != nil || plan.Tracking["web"] != "example/web:removed-tag" || plan.Token != "" {
 		t.Fatalf("source lookup: %+v %v", plan, err)
 	}

@@ -6,6 +6,7 @@ const (
 	MethodComposeImageTags     = "compose.images.tags"
 	MethodComposeImageSources  = "compose.images.sources"
 	MethodComposeImagePlan     = "compose.images.plan"
+	MethodComposeRefreshPlan   = "compose.images.refreshPlan"
 	MethodComposeValidate      = "compose.validate"
 	MethodComposeDeploy        = "compose.deploy"
 	MethodComposeRecreate      = "compose.recreate"
@@ -29,9 +30,19 @@ func init() {
 	channelMethodTiers[MethodComposeImageTags] = DockerModeDeploy
 	channelMethodTiers[MethodComposeImageSources] = DockerModeDeploy
 	channelMethodTiers[MethodComposeRecreate] = DockerModeDeploy
-	for _, method := range []string{MethodComposeImagePlan, MethodComposeValidate, MethodComposeDeploy, MethodComposeStatus, MethodComposeTargets, MethodComposeCreate, MethodComposeRecipient, MethodComposeDiscover, MethodComposeImportPreview, MethodComposeImportPrepare, MethodComposeImportConfirm} {
+	for _, method := range []string{MethodComposeRefreshPlan, MethodComposeImagePlan, MethodComposeValidate, MethodComposeDeploy, MethodComposeStatus, MethodComposeTargets, MethodComposeCreate, MethodComposeRecipient, MethodComposeDiscover, MethodComposeImportPreview, MethodComposeImportPrepare, MethodComposeImportConfirm} {
 		channelMethodTiers[method] = DockerModeDeploy
 	}
+}
+
+type ComposeImageReuse struct {
+	Source string `json:"source"`
+	Image  string `json:"image"`
+}
+
+type ComposeRefreshPlanRequest struct {
+	Snapshot stack.Snapshot               `json:"snapshot"`
+	Reuse    map[string]ComposeImageReuse `json:"reuse"`
 }
 
 type ComposeImageTagsRequest struct {

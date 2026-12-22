@@ -1,19 +1,16 @@
 package dockerapi
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
-	"io"
 	"net/url"
-	"os/exec"
 	"regexp"
 	"strings"
-	"time"
 
+	"github.com/deranjer/vigara/apps/agent/internal/registry"
 	"github.com/deranjer/vigara/internal/imageupdates"
 	"github.com/deranjer/vigara/internal/protocol"
+	"github.com/google/go-containerregistry/pkg/name"
 )
 
 var updateRefPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,511}$`)
@@ -36,121 +33,39 @@ type imageManifest struct {
 	} `json:"manifests"`
 }
 
-// cappedManifest stops a command from consuming unbounded memory. Stderr is
-// discarded because registry diagnostics can contain credentials or URLs.
-type cappedManifest struct{ bytes.Buffer }
-
-func (b *cappedManifest) Write(p []byte) (int, error) {
-	if b.Len()+len(p) > 2<<20 {
-		return 0, errors.New("manifest too large")
-	}
-	return b.Buffer.Write(p)
+// ImageCheck reads the running image ID, then checks the registry's manifest
+// digest. A manifest already associated with this local image needs no GET.
+func (c *Client) ImageCheck(ctx context.Context, p protocol.DockerImageCheckParams) (protocol.DockerImageCheck, error) {
+	return c.imageCheck(ctx, p, registry.Default.Head, registryManifest, registry.Default.ImagePlatform)
 }
+
 func registryManifest(ctx context.Context, ref string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "docker", "manifest", "inspect", "--verbose", ref)
-	cmd.WaitDelay = time.Second
-	var out cappedManifest
-	cmd.Stdout, cmd.Stderr = &out, io.Discard
-	if err := cmd.Run(); err != nil {
-		return nil, errors.New("registry check failed; check Docker CLI, registry credentials, connectivity and rate limits")
-	}
-	return normalizeRegistryManifest(out.Bytes())
-}
-
-// Verbose inspection provides the registry's actual descriptor digest. The
-// non-verbose CLI pretty-prints JSON, so hashing its output would be incorrect.
-func normalizeRegistryManifest(data []byte) ([]byte, error) {
-	type descriptor struct {
-		Digest   string
-		Platform imagePlatform
-	}
-	type entry struct {
-		Descriptor       descriptor
-		Digest           string
-		Platform         imagePlatform
-		SchemaV2Manifest *imageManifest
-		OCIManifest      *imageManifest
-	}
-	convert := func(e entry) (imageManifest, imagePlatform, error) {
-		m := e.SchemaV2Manifest
-		if m == nil {
-			m = e.OCIManifest
-		}
-		if m == nil {
-			return imageManifest{}, imagePlatform{}, errors.New("registry returned an unsupported manifest")
-		}
-		m.Digest = e.Descriptor.Digest
-		platform := e.Descriptor.Platform
-		if m.Digest == "" {
-			m.Digest = e.Digest
-			platform = e.Platform
-		}
-		if !updateDigestPattern.MatchString(m.Digest) {
-			return imageManifest{}, platform, errors.New("registry manifest digest is unavailable")
-		}
-		m.Platform = platform
-		return *m, platform, nil
-	}
-	var entries []entry
-	if len(bytes.TrimSpace(data)) > 0 && bytes.TrimSpace(data)[0] == '[' {
-		if json.Unmarshal(data, &entries) != nil {
-			return nil, errors.New("registry returned invalid manifests")
-		}
-		var index imageManifest
-		for _, e := range entries {
-			m, p, err := convert(e)
-			if err != nil {
-				return nil, err
-			}
-			index.Manifests = append(index.Manifests, struct {
-				Digest   string        `json:"digest"`
-				Platform imagePlatform `json:"platform"`
-			}{m.Digest, p})
-		}
-		return json.Marshal(index)
-	}
-	var e entry
-	if json.Unmarshal(data, &e) != nil {
-		return nil, errors.New("registry returned invalid manifest")
-	}
-	m, _, err := convert(e)
+	data, digest, err := registry.Default.Manifest(ctx, ref)
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(m)
+	var manifest imageManifest
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		return nil, err
+	}
+	manifest.Digest = digest
+	return json.Marshal(manifest)
 }
 
-// ImageCheck reads the actual container image ID, not the image currently
-// cached under its tag. Only manifest metadata is fetched; no layers are pulled.
-func (c *Client) ImageCheck(ctx context.Context, p protocol.DockerImageCheckParams) (protocol.DockerImageCheck, error) {
-	return c.imageCheck(ctx, p, c.cachedRegistryManifest)
-}
-
-type cachedImageManifest struct {
-	data    []byte
-	err     error
-	expires time.Time
-}
-
-func (c *Client) cachedRegistryManifest(ctx context.Context, ref string) ([]byte, error) {
-	c.manifestMu.Lock()
-	defer c.manifestMu.Unlock()
-	if cached, ok := c.manifestCache[ref]; ok && time.Now().Before(cached.expires) {
-		return cached.data, cached.err
+func matchesRepoDigest(ref, digest string, repoDigests []string) bool {
+	parsed, err := name.ParseReference(ref)
+	if err != nil {
+		return false
 	}
-	data, err := registryManifest(ctx, ref)
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
+	for _, local := range repoDigests {
+		p, err := name.NewDigest(local)
+		if err == nil && p.Context().Name() == parsed.Context().Name() && p.DigestStr() == digest {
+			return true
+		}
 	}
-	if c.manifestCache == nil || len(c.manifestCache) >= 256 {
-		c.manifestCache = map[string]cachedImageManifest{}
-	}
-	c.manifestCache[ref] = cachedImageManifest{data: data, err: err, expires: time.Now().Add(time.Minute)}
-	return data, err
+	return false
 }
-func (c *Client) imageCheck(ctx context.Context, p protocol.DockerImageCheckParams, fetch func(context.Context, string) ([]byte, error)) (protocol.DockerImageCheck, error) {
+func (c *Client) imageCheck(ctx context.Context, p protocol.DockerImageCheckParams, head func(context.Context, string) (string, error), fetch func(context.Context, string) ([]byte, error), configPlatform func(context.Context, string, string) (registry.Platform, error)) (protocol.DockerImageCheck, error) {
 	if checkRef(p.ID) != nil {
 		return protocol.DockerImageCheck{}, ErrBadRequest
 	}
@@ -180,7 +95,10 @@ func (c *Client) imageCheck(ctx context.Context, p protocol.DockerImageCheckPara
 	}
 	ref = monitor
 	r.Image = ref
-	var platform imagePlatform
+	var platform struct {
+		imagePlatform
+		RepoDigests []string
+	}
 	if err := c.getJSON(ctx, "/images/"+url.PathEscape(raw.Image)+"/json", nil, maxInspectBytes, &platform); err != nil {
 		r.Message = "The running image platform could not be read."
 		return r, nil
@@ -193,6 +111,17 @@ func (c *Client) imageCheck(ctx context.Context, p protocol.DockerImageCheckPara
 	if platform.Variant != "" {
 		r.Platform += "/" + platform.Variant
 	}
+	if head != nil && len(platform.RepoDigests) > 0 {
+		digest, err := head(ctx, ref)
+		if err != nil {
+			r.Message = err.Error()
+			return r, nil
+		}
+		if matchesRepoDigest(ref, digest, platform.RepoDigests) {
+			r.Manifest, r.Available, r.Status = digest, r.Current, "current"
+			return r, nil
+		}
+	}
 	data, err := fetch(ctx, ref)
 	if err != nil {
 		r.Message = err.Error()
@@ -204,7 +133,8 @@ func (c *Client) imageCheck(ctx context.Context, p protocol.DockerImageCheckPara
 		return r, nil
 	}
 	r.Manifest = manifest.Digest
-	if len(manifest.Manifests) > 0 {
+	indexed := len(manifest.Manifests) > 0
+	if indexed {
 		digest := ""
 		for _, m := range manifest.Manifests {
 			if m.Platform.OS == platform.OS && m.Platform.Architecture == platform.Architecture && (m.Platform.Variant == platform.Variant || platform.Variant == "" && m.Platform.Variant == "v8" && platform.Architecture == "arm64") {
@@ -220,6 +150,12 @@ func (c *Client) imageCheck(ctx context.Context, p protocol.DockerImageCheckPara
 			return r, nil
 		}
 		r.Manifest = digest
+		// Some engines record only the selected child digest locally. An
+		// updated index can still reference exactly that same platform image.
+		if matchesRepoDigest(ref, digest, platform.RepoDigests) {
+			r.Available, r.Status = r.Current, "current"
+			return r, nil
+		}
 		repository := ref
 		if i := strings.LastIndex(repository, ":"); i > strings.LastIndex(repository, "/") {
 			repository = repository[:i]
@@ -241,6 +177,14 @@ func (c *Client) imageCheck(ctx context.Context, p protocol.DockerImageCheckPara
 	if !updateDigestPattern.MatchString(manifest.Config.Digest) {
 		r.Message = "Registry image identity is unavailable."
 		return r, nil
+	}
+	if !indexed && manifest.Config.Digest != r.Current && configPlatform != nil {
+		remote, err := configPlatform(ctx, ref, manifest.Config.Digest)
+		if err != nil {
+			r.Message = err.Error()
+			return r, nil
+		}
+		manifest.Platform = imagePlatform{OS: remote.OS, Architecture: remote.Architecture, Variant: remote.Variant}
 	}
 	if manifest.Platform.OS != "" && (manifest.Platform.OS != platform.OS || manifest.Platform.Architecture != platform.Architecture || manifest.Platform.Variant != platform.Variant && !(platform.Architecture == "arm64" && platform.Variant == "" && manifest.Platform.Variant == "v8")) {
 		r.Message = "The registry image platform does not match the running image."

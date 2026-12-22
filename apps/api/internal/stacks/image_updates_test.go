@@ -25,10 +25,20 @@ type updateAgent struct {
 	checks          map[string]protocol.DockerImageCheck
 	containers      []protocol.DockerContainerInfo
 	requestedChecks []protocol.DockerImageCheckParams
+	refreshRequest  *protocol.ComposeRefreshPlanRequest
 }
 
 func (f *updateAgent) Call(ctx context.Context, agent, method string, params, out any) error {
 	switch method {
+	case protocol.MethodComposeRefreshPlan:
+		q := params.(protocol.ComposeRefreshPlanRequest)
+		f.refreshRequest = &q
+		images := map[string]string{"web": "nginx@sha256:" + strings.Repeat("c", 64), "db": "postgres@sha256:" + strings.Repeat("c", 64)}
+		for service, entry := range q.Reuse {
+			images[service] = entry.Image
+		}
+		*out.(*stack.Plan) = stack.Plan{Token: strings.Repeat("f", 64), Services: []string{"web", "db"}, Images: images, Tracking: map[string]string{"web": "nginx:stable", "db": "postgres:17"}, ProjectName: "demo"}
+		return nil
 	case protocol.MethodComposeImagePlan:
 		raw, _ := json.Marshal(params)
 		var q struct{ Images map[string]string }
@@ -330,5 +340,28 @@ func TestManualImageUpdateChecksReviewedDigestsAndPinsOtherServices(t *testing.T
 	}
 	if web != "nginx@"+hub.checks["web"].Manifest || db != "postgres@sha256:"+strings.Repeat("a", 64) || automatic || actor != "image-owner" {
 		t.Fatalf("wrong manual release: %s %s %s %v", web, db, actor, automatic)
+	}
+}
+
+func TestRefreshPlanReusesOnlyUnselectedDeployedImages(t *testing.T) {
+	a, mux, s, _, hub := imageFixture(t)
+	response := imageCall(mux, "POST", "/api/stacks/demo/plan", map[string]any{"commit": s.Commit, "refreshServices": []string{"web"}})
+	if response.Code != 200 {
+		t.Fatalf("%d %s", response.Code, response.Body)
+	}
+	var plan stack.Plan
+	if err := json.Unmarshal(response.Body.Bytes(), &plan); err != nil {
+		t.Fatal(err)
+	}
+	if q := hub.refreshRequest; q == nil || len(q.Reuse) != 1 || q.Reuse["db"].Source != "postgres:17" || plan.Images["db"] != "postgres@sha256:"+strings.Repeat("a", 64) || plan.Images["web"] != "nginx@sha256:"+strings.Repeat("c", 64) {
+		t.Fatalf("plan=%+v request=%+v", plan, q)
+	}
+	var stored []byte
+	if err := a.Pool.QueryRow(context.Background(), "SELECT images FROM stack_deployment_previews WHERE stack_id='demo'").Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	var images map[string]string
+	if err := json.Unmarshal(stored, &images); err != nil || !stack.Equal(images, plan.Images) {
+		t.Fatalf("preview images not fenced: %s %v", stored, err)
 	}
 }
