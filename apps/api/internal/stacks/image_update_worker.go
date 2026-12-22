@@ -73,7 +73,7 @@ func (a *API) imageUpdateTick(ctx context.Context) {
 	}
 	checkCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	err = a.checkImageHost(checkCtx, agent)
+	err = a.checkImageHost(checkCtx, agent, s.Interval)
 	message := ""
 	failures := 0
 	if err != nil {
@@ -92,7 +92,7 @@ func (a *API) imageUpdateTick(ctx context.Context) {
 	delay += time.Duration(h.Sum32()%121) * time.Second
 	_, _ = a.Pool.Exec(ctx, "UPDATE image_update_hosts SET next_check=now()+$2::interval,checked_at=now(),message=$3,failures=$4 WHERE agent_id=$1", agent, delay.String(), message, failures)
 }
-func (a *API) checkImageHost(ctx context.Context, agent string) error {
+func (a *API) checkImageHost(ctx context.Context, agent string, intervalMinutes int) error {
 	var list protocol.DockerListResult
 	if err := a.Hub.Call(ctx, agent, protocol.MethodDockerList, nil, &list); err != nil {
 		return err
@@ -142,7 +142,8 @@ func (a *API) checkImageHost(ctx context.Context, agent string) error {
 	}
 	complete := !list.Truncated
 	var cursor string
-	if err = a.Pool.QueryRow(ctx, "SELECT cursor_id FROM image_update_hosts WHERE agent_id=$1", agent).Scan(&cursor); err != nil {
+	var retry bool
+	if err = a.Pool.QueryRow(ctx, "SELECT cursor_id,failures>0 FROM image_update_hosts WHERE agent_id=$1", agent).Scan(&cursor, &retry); err != nil {
 		return err
 	}
 	sort.Slice(list.Containers, func(i, j int) bool { return list.Containers[i].ID < list.Containers[j].ID })
@@ -157,7 +158,9 @@ func (a *API) checkImageHost(ctx context.Context, agent string) error {
 		}
 		var ignored bool
 		var tag string
-		err = a.Pool.QueryRow(ctx, "SELECT ignored,tracking_tag FROM container_image_updates WHERE agent_id=$1 AND container_id=$2", agent, container.ID).Scan(&ignored, &tag)
+		var previous []byte
+		var recent bool
+		err = a.Pool.QueryRow(ctx, "SELECT ignored,tracking_tag,result,checked_at>now()-($3::integer * interval '1 minute') FROM container_image_updates WHERE agent_id=$1 AND container_id=$2", agent, container.ID, intervalMinutes).Scan(&ignored, &tag, &previous, &recent)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
@@ -174,6 +177,11 @@ func (a *API) checkImageHost(ctx context.Context, agent string) error {
 		}
 		if monitor := imageupdates.MonitoringReference(ref); monitor != "" {
 			params.Ref = monitor
+			ref = monitor
+		}
+		var old protocol.DockerImageCheck
+		if retry && recent && json.Unmarshal(previous, &old) == nil && old.Status != "unknown" && old.Image == ref && old.RunningImage == container.Image {
+			continue
 		}
 		var result protocol.DockerImageCheck
 		callCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
@@ -214,7 +222,12 @@ func (a *API) checkImageHost(ctx context.Context, agent string) error {
 	if _, err = a.Pool.Exec(ctx, "UPDATE image_update_hosts SET cursor_id='' WHERE agent_id=$1", agent); err != nil {
 		return err
 	}
-	if !complete {
+	// A scan resumed at its cursor can still have failed checks before the cursor.
+	var unknown bool
+	if err = a.Pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM container_image_updates WHERE agent_id=$1 AND NOT ignored AND container_id=ANY($2::text[]) AND result->>'status'='unknown')", agent, ids).Scan(&unknown); err != nil {
+		return err
+	}
+	if !complete || unknown {
 		return errors.New("image check incomplete")
 	}
 	return nil

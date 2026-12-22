@@ -68,7 +68,7 @@ func TestComposeValidationReportsInvalidBindSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = r.composeModel(context.Background(), s, r.Targets[s.ID], m, nil, true)
+	_, err = r.composeModel(context.Background(), s, r.Targets[s.ID], m, nil, true, nil)
 	var channelErr *protocol.ChannelError
 	if !errors.As(validationFailure(err), &channelErr) || channelErr.Code != protocol.ErrCodeBadRequest {
 		t.Fatalf("expected a public validation error, got %v", err)

@@ -276,7 +276,7 @@ func (a *API) requestImageCheck(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Choose an enrolled device.", 422)
 		return
 	}
-	_, err := a.Pool.Exec(r.Context(), `INSERT INTO image_update_hosts(agent_id,next_check) SELECT id,now() FROM agent_identities WHERE revoked_at IS NULL AND ($1='' OR id::text=$1) ON CONFLICT(agent_id) DO UPDATE SET next_check=now()`, q.AgentID)
+	_, err := a.Pool.Exec(r.Context(), `INSERT INTO image_update_hosts(agent_id,next_check) SELECT id,now() FROM agent_identities WHERE revoked_at IS NULL AND ($1='' OR id::text=$1) ON CONFLICT(agent_id) DO UPDATE SET next_check=now(),cursor_id='',failures=0`, q.AgentID)
 	if err != nil {
 		fail(w, err)
 		return

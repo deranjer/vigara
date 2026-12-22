@@ -39,7 +39,9 @@ func existingFixture(t *testing.T) (*Runner, string, *[]string) {
 		t.Fatal(err)
 	}
 	calls := []string{}
-	r := &Runner{ManagedRoot: root, Targets: map[string]Target{}}
+	r := &Runner{ManagedRoot: root, Targets: map[string]Target{}, resolveImage: func(_ context.Context, ref string) (string, error) {
+		return "example/vigara@sha256:" + strings.Repeat("b", 64), nil
+	}}
 	r.runCommand = func(ctx context.Context, dir string, args ...string) ([]byte, error) {
 		calls = append(calls, strings.Join(args, " "))
 		switch args[0] {
@@ -66,8 +68,10 @@ func existingFixture(t *testing.T) (*Runner, string, *[]string) {
 				}
 			}
 			image := "example/vigara:latest"
-			if args[len(args)-1] == "--resolve-image-digests" {
-				image = "example/vigara@sha256:" + strings.Repeat("b", 64)
+			for i, arg := range args {
+				if arg == "-f" && strings.HasSuffix(args[i+1], ".vigara-images.json") {
+					image = "example/vigara@sha256:" + strings.Repeat("b", 64)
+				}
 			}
 			return json.Marshal(map[string]any{"services": map[string]any{"app": map[string]any{"image": image, "volumes": []map[string]any{{"type": "bind", "source": filepath.Join(project, "data", "postgres"), "target": "/data"}}}}})
 		}
@@ -209,7 +213,7 @@ func TestImportEncryptsAndRegistersWithoutChangingDeployment(t *testing.T) {
 			t.Fatal("import invoked Compose", call)
 		}
 	}
-	restarted := &Runner{ManagedRoot: r.ManagedRoot, Targets: map[string]Target{}, runCommand: r.runCommand}
+	restarted := &Runner{ManagedRoot: r.ManagedRoot, Targets: map[string]Target{}, runCommand: r.runCommand, resolveImage: r.resolveImage}
 	if persisted, ok := restarted.lookup("server"); !ok || persisted.Directory != project || !persisted.Imported {
 		t.Fatal("import registry lost on restart")
 	}

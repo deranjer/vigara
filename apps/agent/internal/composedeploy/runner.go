@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/deranjer/vigara/apps/agent/internal/channel"
+	"github.com/deranjer/vigara/apps/agent/internal/registry"
 	"github.com/deranjer/vigara/internal/composesecrets"
 	"github.com/deranjer/vigara/internal/placement"
 	"github.com/deranjer/vigara/internal/protocol"
@@ -42,6 +43,7 @@ type Runner struct {
 	DockerHost, Identity, SOPS string
 	mu                         sync.Mutex
 	runCommand                 func(context.Context, string, ...string) ([]byte, error)
+	resolveImage               func(context.Context, string) (string, error)
 }
 
 var errTarget = errors.New("stack target unavailable, changed, or not approved on this device")
@@ -77,6 +79,10 @@ func (e *targetLookupError) Unwrap() error { return errTarget }
 // Only known messages and explicitly selected configuration details may cross
 // the channel. Command output and wrapped errors may include secrets.
 func validationFailure(err error) error {
+	var imageError *registry.Error
+	if errors.As(err, &imageError) {
+		return &protocol.ChannelError{Code: protocol.ErrCodeBadRequest, Message: imageError.Error()}
+	}
 	var bindError *bindMountError
 	if errors.As(err, &bindError) {
 		return &protocol.ChannelError{Code: protocol.ErrCodeBadRequest, Message: bindError.Error()}
@@ -176,7 +182,7 @@ func Register(c *channel.Client, r *Runner) {
 		if err != nil {
 			return nil, validationFailure(err)
 		}
-		plan, err := r.composeModel(ctx, s, t, m, nil, true)
+		plan, err := r.composeModel(ctx, s, t, m, nil, true, nil)
 		return plan, validationFailure(err)
 	}
 	c.Calls[protocol.MethodComposeImagePlan] = func(ctx context.Context, p json.RawMessage) (any, error) {
@@ -197,6 +203,19 @@ func Register(c *channel.Client, r *Runner) {
 		return plan, validationFailure(err)
 	}
 
+	c.Calls[protocol.MethodComposeRefreshPlan] = func(ctx context.Context, p json.RawMessage) (any, error) {
+		var q protocol.ComposeRefreshPlanRequest
+		if json.Unmarshal(p, &q) != nil {
+			return nil, stack.ErrInvalid
+		}
+		for _, entry := range q.Reuse {
+			if entry.Source == "" || !immutableImage.MatchString(entry.Image) {
+				return nil, stack.ErrInvalid
+			}
+		}
+		plan, err := r.plan(ctx, q.Snapshot, q.Reuse)
+		return plan, validationFailure(err)
+	}
 	c.Calls[protocol.MethodComposeDiscover] = func(ctx context.Context, p json.RawMessage) (any, error) { return r.DiscoverImports(ctx) }
 	for method, handler := range map[string]func(context.Context, protocol.ComposeImportRequest) (any, error){
 		protocol.MethodComposeImportPreview: func(ctx context.Context, q protocol.ComposeImportRequest) (any, error) {
@@ -569,10 +588,10 @@ func (r *Runner) model(ctx context.Context, s stack.Snapshot, t Target, m stack.
 }
 
 func (r *Runner) modelWithImages(ctx context.Context, s stack.Snapshot, t Target, m stack.Manifest, images map[string]string) (Plan, error) {
-	return r.composeModel(ctx, s, t, m, images, false)
+	return r.composeModel(ctx, s, t, m, images, false, nil)
 }
 
-func (r *Runner) composeModel(ctx context.Context, s stack.Snapshot, t Target, m stack.Manifest, images map[string]string, sourcesOnly bool) (Plan, error) {
+func (r *Runner) composeModel(ctx context.Context, s stack.Snapshot, t Target, m stack.Manifest, images map[string]string, sourcesOnly bool, reuse map[string]protocol.ComposeImageReuse) (Plan, error) {
 	plan := Plan{ProjectName: m.ProjectName, Services: []string{}}
 	if err := validateRecoveryPaths(s, m); err != nil {
 		return plan, err
@@ -648,16 +667,16 @@ func (r *Runner) composeModel(ctx context.Context, s stack.Snapshot, t Target, m
 		args = append(args, "-f", override)
 	}
 	configArgs := append(args, "config", "--format", "json")
+	b, e := r.composeConfig(ctx, dir, false, configArgs...)
+	if e != nil {
+		return plan, e
+	}
 	if images == nil {
-		// Keep the interpolated source reference before Compose pins the release.
-		original, err := r.composeConfig(ctx, dir, false, configArgs...)
-		if err != nil {
-			return plan, err
-		}
+		// Preserve the interpolated source references for monitoring.
 		var source struct {
 			Services map[string]struct{ Image string }
 		}
-		if json.Unmarshal(original, &source) != nil {
+		if json.Unmarshal(b, &source) != nil {
 			return plan, errCompose
 		}
 		plan.Tracking = map[string]string{}
@@ -672,11 +691,6 @@ func (r *Runner) composeModel(ctx context.Context, s stack.Snapshot, t Target, m
 			sort.Strings(plan.Services)
 			return plan, nil
 		}
-		configArgs = append(configArgs, "--resolve-image-digests")
-	}
-	b, e := r.composeConfig(ctx, dir, images == nil, configArgs...)
-	if e != nil {
-		return plan, e
 	}
 	var model struct {
 		Networks map[string]struct {
@@ -689,6 +703,7 @@ func (r *Runner) composeModel(ctx context.Context, s stack.Snapshot, t Target, m
 		} `json:"volumes"`
 		Services map[string]struct {
 			Image     string              `json:"image"`
+			Platform  string              `json:"platform"`
 			Build     any                 `json:"build"`
 			Develop   any                 `json:"develop"`
 			Extends   any                 `json:"extends"`
@@ -705,6 +720,7 @@ func (r *Runner) composeModel(ctx context.Context, s stack.Snapshot, t Target, m
 		return plan, errCompose
 	}
 	plan.Images = make(map[string]string, len(model.Services))
+	plan.Platforms = make(map[string]string)
 	for _, network := range model.Networks {
 		if network.External {
 			if _, e := r.command(ctx, dir, "network", "inspect", "--format", "{{.Name}}", network.Name); e != nil {
@@ -720,7 +736,33 @@ func (r *Runner) composeModel(ctx context.Context, s stack.Snapshot, t Target, m
 		}
 	}
 	var omittedCreation *bool
-	for name, svc := range model.Services {
+	resolved := make(map[string]string)
+	resolve := r.resolveImage
+	if resolve == nil {
+		resolve = registry.Default.Resolve
+	}
+	serviceNames := make([]string, 0, len(model.Services))
+	for name := range model.Services {
+		serviceNames = append(serviceNames, name)
+	}
+	sort.Strings(serviceNames)
+	for _, name := range serviceNames {
+		svc := model.Services[name]
+		if previous, ok := reuse[name]; images == nil && ok && previous.Source == svc.Image && svc.Platform == "" && !immutableImage.MatchString(svc.Image) {
+			svc.Image = previous.Image
+		}
+		if images == nil && !immutableImage.MatchString(svc.Image) {
+			if pinned, ok := resolved[svc.Image]; ok {
+				svc.Image = pinned
+			} else {
+				source := svc.Image
+				pinned, err := resolve(ctx, source)
+				if err != nil {
+					return plan, err
+				}
+				resolved[source], svc.Image = pinned, pinned
+			}
+		}
 		if !immutableImage.MatchString(svc.Image) || svc.Build != nil || svc.Develop != nil || svc.Extends != nil || (svc.EnvFile != nil && len(m.Compose.EnvironmentFiles) == 0) || svc.Configs != nil || svc.Secrets != nil || svc.PostStart != nil || svc.PreStop != nil || svc.PreStart != nil {
 			return plan, errUnsupportedStack
 		}
@@ -758,6 +800,9 @@ func (r *Runner) composeModel(ctx context.Context, s stack.Snapshot, t Target, m
 		}
 		plan.Services = append(plan.Services, name)
 		plan.Images[name] = svc.Image
+		if svc.Platform != "" {
+			plan.Platforms[name] = svc.Platform
+		}
 	}
 	if !validImages(plan.Images) || (images != nil && !stack.Equal(images, plan.Images)) {
 		return plan, errCompose
@@ -767,13 +812,17 @@ func (r *Runner) composeModel(ctx context.Context, s stack.Snapshot, t Target, m
 	return plan, e
 }
 func (r *Runner) Plan(ctx context.Context, s stack.Snapshot) (Plan, error) {
+	return r.plan(ctx, s, nil)
+}
+
+func (r *Runner) plan(ctx context.Context, s stack.Snapshot, reuse map[string]protocol.ComposeImageReuse) (Plan, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	t, m, e := r.target(s)
 	if e != nil {
 		return Plan{}, e
 	}
-	plan, err := r.model(ctx, s, t, m)
+	plan, err := r.composeModel(ctx, s, t, m, nil, false, reuse)
 	if err == nil {
 		plan.ImageReview = r.reviewImages(ctx, t.Directory, plan)
 	}
@@ -960,21 +1009,30 @@ func (r *Runner) Deploy(ctx context.Context, q Request) (stack.Result, error) {
 		return fail("write", "Could not prepare validated standalone recovery files on this device.")
 	}
 	if q.Job.Pull {
-		result.Stage = "pull"
-		result.Message = "Downloading container images."
-		if !persist() {
-			return stack.Result{}, errJournal
-		}
-		var stderr applyDiagnostics
-		if _, e = r.commandWithStderr(ctx, t.Directory, &stderr, append(args, "pull", "--quiet", "--policy", "always")...); e != nil {
-			reason := commandInterruption(e)
-			if reason == "" {
-				reason = registryFailure(stderr.buf.String())
+		missing := r.missingPullServices(ctx, t.Directory, plan)
+		if len(missing) > 0 {
+			result.Stage = "pull"
+			result.Message = "Downloading container images."
+			if !persist() {
+				return stack.Result{}, errJournal
 			}
-			if reason == "" {
-				reason = "Docker could not download the reviewed images. Check registry access and available disk space on the target device."
+			var stderr applyDiagnostics
+			pullArgs := append(append([]string{}, args...), "pull", "--quiet", "--policy", "always", "--")
+			pullArgs = append(pullArgs, missing...)
+			if _, e = r.commandWithStderr(ctx, t.Directory, &stderr, pullArgs...); e != nil {
+				reason := commandInterruption(e)
+				if reason == "" {
+					missingImages := make(map[string]string, len(missing))
+					for _, service := range missing {
+						missingImages[service] = q.Images[service]
+					}
+					reason = describeRegistryPullFailure(stderr.buf.String(), missingImages)
+				}
+				if reason == "" {
+					reason = "Docker could not download the reviewed images. Check registry access and available disk space on the target device."
+				}
+				return fail("pull", reason)
 			}
-			return fail("pull", reason)
 		}
 	}
 	result.Stage = "apply"

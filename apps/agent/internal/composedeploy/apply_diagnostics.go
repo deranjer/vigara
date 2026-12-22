@@ -74,6 +74,33 @@ func describeApplyFailure(stderr string, images map[string]string) (message, rea
 	return "Compose failed during startup or its readiness check. Inspect this stack's containers and Docker events on the device.", ""
 }
 
+func describeRegistryPullFailure(stderr string, images map[string]string) string {
+	reason := registryFailure(stderr)
+	if reason == "" {
+		return ""
+	}
+	// Compose usually reports failures as '<service> Error ...' or names the
+	// image directly. Only include values from the reviewed release, never raw
+	// stderr (which can contain credentials and URLs).
+	for line := range strings.SplitSeq(stderr, "\n") {
+		line = strings.TrimSpace(line)
+		if registryFailure(line) == "" {
+			continue
+		}
+		for service, image := range images {
+			if strings.HasPrefix(line, service+" Error") || strings.Contains(line, image) {
+				return fmt.Sprintf("Image %q (%s): %s", service, image, reason)
+			}
+		}
+	}
+	if len(images) == 1 {
+		for service, image := range images {
+			return fmt.Sprintf("Image %q (%s): %s", service, image, reason)
+		}
+	}
+	return reason
+}
+
 func registryFailure(stderr string) string {
 	output := strings.ToLower(stderr)
 	switch {

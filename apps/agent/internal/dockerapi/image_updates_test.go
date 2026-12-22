@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/deranjer/vigara/apps/agent/internal/registry"
 	"github.com/deranjer/vigara/internal/protocol"
 )
 
@@ -38,7 +39,7 @@ func TestImageCheckComparesRunningConfigAndSelectsPlatform(t *testing.T) {
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(data)))}, nil
 			})})
 			calls := 0
-			result, err := client.imageCheck(context.Background(), protocol.DockerImageCheckParams{ID: "web"}, func(_ context.Context, ref string) ([]byte, error) {
+			result, err := client.imageCheck(context.Background(), protocol.DockerImageCheckParams{ID: "web"}, nil, func(_ context.Context, ref string) ([]byte, error) {
 				calls++
 				if calls == 1 {
 					return []byte(`{"manifests":[{"digest":"sha256:` + strings.Repeat("d", 64) + `","platform":{"os":"linux","architecture":"arm64"}},{"digest":"` + manifest + `","platform":{"os":"linux","architecture":"amd64"}}]}`), nil
@@ -47,7 +48,7 @@ func TestImageCheckComparesRunningConfigAndSelectsPlatform(t *testing.T) {
 					t.Fatal("selected wrong platform", ref)
 				}
 				return []byte(`{"config":{"digest":"` + tc.remote + `"}}`), nil
-			})
+			}, nil)
 			if err != nil || result.Status != tc.want {
 				t.Fatalf("result=%+v err=%v", result, err)
 			}
@@ -66,41 +67,87 @@ func TestManagedTrackingTagAndRegistryFailures(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(data))}, nil
 	})})
-	result, err := client.imageCheck(context.Background(), protocol.DockerImageCheckParams{ID: "web", Ref: "app:17"}, func(_ context.Context, ref string) ([]byte, error) {
+	result, err := client.imageCheck(context.Background(), protocol.DockerImageCheckParams{ID: "web", Ref: "app:17"}, nil, func(_ context.Context, ref string) ([]byte, error) {
 		if ref != "app:17" {
 			t.Fatal(ref)
 		}
 		return nil, fmt.Errorf("registry unavailable")
-	})
+	}, nil)
 	if err != nil || result.Image != "app:17" || result.Status != "unknown" {
 		t.Fatalf("%+v %v", result, err)
 	}
-	if _, err = client.imageCheck(context.Background(), protocol.DockerImageCheckParams{ID: "../bad"}, nil); err != ErrBadRequest {
+	if _, err = client.imageCheck(context.Background(), protocol.DockerImageCheckParams{ID: "../bad"}, nil, nil, nil); err != ErrBadRequest {
 		t.Fatal("invalid container reference accepted")
 	}
 }
 
-func TestRegistryDescriptorDigestIsPreservedForSingleAndOCIImages(t *testing.T) {
-	digest := "sha256:" + strings.Repeat("e", 64)
-	config := "sha256:" + strings.Repeat("a", 64)
-	for _, kind := range []string{"SchemaV2Manifest", "OCIManifest"} {
-		data := []byte(`{"Descriptor":{"digest":"` + digest + `","platform":{"os":"linux","architecture":"amd64"}},"` + kind + `":{"config":{"digest":"` + config + `"}}}`)
-		for _, raw := range [][]byte{data, append(append([]byte("["), data...), ']')} {
-			out, err := normalizeRegistryManifest(raw)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var m imageManifest
-			if json.Unmarshal(out, &m) != nil {
-				t.Fatal(string(out))
-			}
-			if len(m.Manifests) > 0 {
-				if m.Manifests[0].Digest != digest {
-					t.Fatal(string(out))
-				}
-			} else if m.Digest != digest || m.Config.Digest != config {
-				t.Fatal("CLI formatting changed the digest", string(out))
-			}
+func TestImageCheckUsesHeadOnlyForMatchingLocalDigest(t *testing.T) {
+	current := "sha256:" + strings.Repeat("a", 64)
+	digest := "sha256:" + strings.Repeat("b", 64)
+	client, _ := New("http://127.0.0.1", &http.Client{Transport: updateTransport(func(req *http.Request) (*http.Response, error) {
+		data := `{"Os":"linux","Architecture":"amd64","RepoDigests":["docker.io/library/postgres@` + digest + `"]}`
+		if strings.Contains(req.URL.Path, "containers") {
+			data = `{"Id":"db","Image":"` + current + `","Config":{"Image":"postgres:17"}}`
 		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(data))}, nil
+	})})
+	for _, ref := range []string{"postgres:17", "docker.io/library/postgres:17"} {
+		result, err := client.imageCheck(context.Background(), protocol.DockerImageCheckParams{ID: "db", Ref: ref}, func(_ context.Context, ref string) (string, error) { return digest, nil }, func(context.Context, string) ([]byte, error) {
+			t.Fatal("unchanged image made a manifest GET")
+			return nil, nil
+		}, nil)
+		if err != nil || result.Status != "current" || result.Available != current || result.Manifest != digest {
+			t.Fatalf("%+v %v", result, err)
+		}
+	}
+	if matchesRepoDigest("ghcr.io/example/postgres:17", digest, []string{"postgres@" + digest}) {
+		t.Fatal("matched a different registry")
+	}
+}
+
+func TestImageCheckSkipsChildManifestWhenLocalPlatformDigestMatches(t *testing.T) {
+	current := "sha256:" + strings.Repeat("a", 64)
+	index := "sha256:" + strings.Repeat("b", 64)
+	child := "sha256:" + strings.Repeat("c", 64)
+	client, _ := New("http://127.0.0.1", &http.Client{Transport: updateTransport(func(req *http.Request) (*http.Response, error) {
+		data := `{"Os":"linux","Architecture":"amd64","RepoDigests":["postgres@` + child + `"]}`
+		if strings.Contains(req.URL.Path, "containers") {
+			data = `{"Id":"db","Image":"` + current + `","Config":{"Image":"postgres:17"}}`
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(data))}, nil
+	})})
+	calls := 0
+	result, err := client.imageCheck(context.Background(), protocol.DockerImageCheckParams{ID: "db"}, func(context.Context, string) (string, error) { return index, nil }, func(_ context.Context, ref string) ([]byte, error) {
+		calls++
+		if ref != "postgres:17" {
+			t.Fatal("unnecessary child manifest GET", ref)
+		}
+		return []byte(`{"digest":"` + index + `","manifests":[{"digest":"` + child + `","platform":{"os":"linux","architecture":"amd64"}}]}`), nil
+	}, nil)
+	if err != nil || result.Status != "current" || result.Manifest != child || calls != 1 {
+		t.Fatalf("result=%+v err=%v GET=%d", result, err, calls)
+	}
+}
+
+func TestSingleManifestWrongPlatformIsNotAnAvailableUpdate(t *testing.T) {
+	current := "sha256:" + strings.Repeat("a", 64)
+	next := "sha256:" + strings.Repeat("b", 64)
+	client, _ := New("http://127.0.0.1", &http.Client{Transport: updateTransport(func(req *http.Request) (*http.Response, error) {
+		data := `{"Os":"linux","Architecture":"amd64"}`
+		if strings.Contains(req.URL.Path, "containers") {
+			data = `{"Id":"db","Image":"` + current + `","Config":{"Image":"postgres:17"}}`
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(data))}, nil
+	})})
+	result, err := client.imageCheck(context.Background(), protocol.DockerImageCheckParams{ID: "db"}, nil, func(context.Context, string) ([]byte, error) {
+		return []byte(`{"config":{"digest":"` + next + `"}}`), nil
+	}, func(_ context.Context, ref, digest string) (registry.Platform, error) {
+		if ref != "postgres:17" || digest != next {
+			t.Fatal(ref, digest)
+		}
+		return registry.Platform{OS: "linux", Architecture: "arm64"}, nil
+	})
+	if err != nil || result.Status != "unknown" || !strings.Contains(result.Message, "platform does not match") {
+		t.Fatalf("%+v %v", result, err)
 	}
 }

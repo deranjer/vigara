@@ -184,13 +184,13 @@ export function PlanImages({ plan, recreate }: { plan: PlanView; recreate: boole
  */
 export function ReviewSheet(props: {
   opened: boolean; step: ReviewStep; stackId: string; dirty: boolean; saved: Files; draft: Files; revision: string
-  plan: PlanView | null; pull: boolean; recreate: boolean; deviceName: string; branch: string; busy: boolean; error: string
+  plan: PlanView | null; pull: boolean; recreate: boolean; refreshServices?: string[]; deviceName: string; branch: string; busy: boolean; error: string
   job: Deployment | null; canDeploy: boolean; hostPaths: RequiredHostPath[]; projectName: string; onContainers: () => void
   onStep: (step: ReviewStep) => void; onPull: (value: boolean) => void; onRecreate: (value: boolean) => void
   onCommitOnly: () => void; onCommitAndPlan: () => void; onPlan: () => void; onDeploy: () => void; onClose: () => void
 }) {
   const { opened, step, dirty, plan, job, busy } = props
-  const title = props.recreate ? (props.pull ? 'Pull & recreate' : 'Recreate') : 'Review & deploy'
+  const title = props.refreshServices?.length ? 'Refresh images' : props.recreate ? (props.pull ? 'Pull & recreate' : 'Recreate') : 'Review & deploy'
   return <Modal opened={opened} onClose={() => { if (!busy) props.onClose() }} closeOnEscape={!busy} closeOnClickOutside={!busy} title={`${title} ${props.stackId}`} size="min(1600px, 96vw)" classNames={{ content: 'vg-review-modal' }} centered>
     <Tabs value={!dirty && step === 'changes' ? 'plan' : step} onChange={(value) => value && props.onStep(value as ReviewStep)} keepMounted={false}>
       <Tabs.List mb="md">
@@ -211,9 +211,10 @@ export function ReviewSheet(props: {
         {!plan && <Group><Loader size="sm" /><Text size="sm" c="dimmed">Preparing the plan…</Text></Group>}
         {plan && <>
           <Text>Apply revision <Code>{props.revision}</Code> to project <Code>{plan.projectName}</Code> on {props.deviceName}.</Text>
+          {!!props.refreshServices?.length && <Text size="sm">Selected images: {props.refreshServices.join(', ')}. Other unchanged image references keep their deployed digests.</Text>}
           <PlanImages plan={plan} recreate={props.recreate} />
           <Checkbox label="Recreate every container in the stack" checked={props.recreate} onChange={(event) => props.onRecreate(event.currentTarget.checked)} />
-          <Checkbox label="Download newer images for the configured tags first" checked={props.pull} onChange={(event) => props.onPull(event.currentTarget.checked)} />
+          <Checkbox label="Download reviewed images missing on this device" checked={props.pull} onChange={(event) => props.onPull(event.currentTarget.checked)} />
           <Text size="sm" c="dimmed">Changed services restart. Data volumes are kept. Deploying an older revision does not undo application data migrations.</Text>
         </>}
         {props.error && <Alert color="red">{props.error}</Alert>}

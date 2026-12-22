@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { Alert, Button, Checkbox, Code, Group, Menu, Modal, SegmentedControl, Stack, Tabs, Text, TextInput, Title } from '@mantine/core'
+import { Alert, Button, Checkbox, Code, Group, Menu, Modal, MultiSelect, SegmentedControl, Stack, Tabs, Text, TextInput, Title } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
 import { IconArrowLeft, IconBox, IconDots, IconLock, IconRefresh, IconRocket } from '@tabler/icons-react'
 import { StackUpdatePolicy } from './image-updates'
@@ -125,6 +125,9 @@ function StackEditor({ id, projectName, onBack, role, onNavigate, pullOnOpen, dr
   const [review, setReview] = useState<ReviewStep | null>(null)
   const [deployCommit, setDeployCommit] = useState('')
   const [tagImages, setTagImages] = useState<Record<string, string> | null>(null)
+  const [refreshServices, setRefreshServices] = useState<string[]>([])
+  const [refreshImages, setRefreshImages] = useState<Record<string, string> | null>(null)
+  const [selectedRefresh, setSelectedRefresh] = useState<string[]>([])
   const [discarding, setDiscarding] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [deleteConfirm, setDeleteConfirm] = useState('')
@@ -237,27 +240,34 @@ function StackEditor({ id, projectName, onBack, role, onNavigate, pullOnOpen, dr
     await load(true); setPlan(null); setNotice(`Committed ${short(result.commit)} to ${detail?.branch}. Running services are unchanged.`)
     return result.commit
   }
-  async function preparePlan(recreateStack: boolean, commit = detail?.snapshot.commit ?? '') {
-    setPull(recreateStack); setRecreate(recreateStack); setPlan(null); setPlanCommit(commit)
-    setPlan(await request<Plan>(`${base(id)}/plan`, 'POST', { commit }))
+  async function preparePlan(recreateStack: boolean, commit = detail?.snapshot.commit ?? '', services: string[] = []) {
+    setRefreshServices(services); setPull(recreateStack || services.length > 0); setRecreate(recreateStack && !services.length); setPlan(null); setPlanCommit(commit)
+    setPlan(await request<Plan>(`${base(id)}/plan`, 'POST', { commit, refreshServices: services }))
   }
   function openReview() {
     const step = firstReviewStep(dirty)
-    setReview(step); setError('')
+    setReview(step); setError(''); setRefreshServices([])
     if (step === 'plan') void action(() => preparePlan(false))
   }
   function openPull() { setReview('plan'); void action(() => preparePlan(true)) }
+  function openRefresh() {
+    void action(async () => {
+      const source = await request<Plan>(`${base(id)}/plan`, 'POST', { commit: detail?.snapshot.commit, sourcesOnly: true })
+      setSelectedRefresh([])
+      setRefreshImages(source.tracking ?? source.images)
+    })
+  }
   async function selectTag(service: string, image: string) {
     if (tagImages?.[service] === image) {
       setTagImages(null)
       setReview('plan')
-      await preparePlan(true)
+      await preparePlan(false, detail?.snapshot.commit, [service])
       return
     }
     const updated = setServiceImage(filesRef.current, service, image)
     setFiles(updated); filesRef.current = updated; setPlan(null)
     const next = await persistDraft(updated)
-    const saved = await request<{ state: string; commit: string }>(`${base(id)}/save`, 'POST', { version: next.version })
+    const saved = await request<{ state: string; commit: string }>(`${base(id)}/save`, 'POST', { version: next.version, refreshServices: [service] })
     setTagImages(null)
     if (saved.state !== 'saved') {
       setNotice('The selected tag is stored in your draft. Commit again to finish syncing Git before deployment.'); return
@@ -265,7 +275,7 @@ function StackEditor({ id, projectName, onBack, role, onNavigate, pullOnOpen, dr
     await load(true)
     setNotice(`Committed ${service}: ${image}. Review the deployment before applying it.`)
     setReview('plan')
-    await preparePlan(true, saved.commit)
+    await preparePlan(false, saved.commit, [service])
   }
   async function runAction(kind: StackAction) {
     setOutcomes([])
@@ -328,6 +338,7 @@ function StackEditor({ id, projectName, onBack, role, onNavigate, pullOnOpen, dr
             <Menu.Item disabled={!canAct('start')} onClick={() => void action(() => runAction('start'))}>Start</Menu.Item>
             {blocker && <Menu.Label>{blocker}</Menu.Label>}
             <Menu.Divider />
+            <Menu.Item disabled={busy || !detail.snapshot.commit || !canDeploy || dirty} onClick={openRefresh}>Refresh selected images…</Menu.Item>
             <Menu.Item disabled={busy || !detail.snapshot.commit || !canDeploy || dirty || phone} onClick={() => void action(async () => { const source = await request<Plan>(`${base(id)}/plan`, 'POST', { commit: detail.snapshot.commit, sourcesOnly: true }); setTagImages(source.tracking ?? source.images) })}>Choose image tags…</Menu.Item>
             <Menu.Item disabled={busy} onClick={() => void action(async () => { await load(false); openActivity() })}>Fetch saved version</Menu.Item>
             <Menu.Divider />
@@ -420,11 +431,11 @@ function StackEditor({ id, projectName, onBack, role, onNavigate, pullOnOpen, dr
     </Tabs>
 
     <ReviewSheet opened={review !== null} step={review ?? 'changes'} stackId={id} dirty={dirty} saved={(remote ?? detail.snapshot).files} draft={files} revision={short(planCommit || detail.snapshot.commit)}
-      plan={plan} pull={pull} recreate={recreate} deviceName={deviceName} branch={detail.branch} busy={busy} error={error} job={deployJob} canDeploy={canDeploy} hostPaths={hostPaths} projectName={detail.projectName || projectName} onContainers={() => { setReview(null); goContainers() }}
-      onStep={(step) => { setReview(step); if (step === 'plan' && !plan) void action(() => preparePlan(recreate)) }} onPull={setPull} onRecreate={setRecreate}
+      plan={plan} pull={pull} recreate={recreate} refreshServices={refreshServices} deviceName={deviceName} branch={detail.branch} busy={busy} error={error} job={deployJob} canDeploy={canDeploy} hostPaths={hostPaths} projectName={detail.projectName || projectName} onContainers={() => { setReview(null); goContainers() }}
+      onStep={(step) => { setReview(step); if (step === 'plan' && !plan) void action(() => preparePlan(recreate, planCommit || detail.snapshot.commit, refreshServices)) }} onPull={setPull} onRecreate={setRecreate}
       onCommitOnly={() => void action(async () => { if (await save()) setReview(null) })}
       onCommitAndPlan={() => void action(async () => { const commit = await save(); if (!commit) return; setReview('plan'); await preparePlan(false, commit) })}
-      onPlan={() => void action(() => preparePlan(recreate))}
+      onPlan={() => void action(() => preparePlan(recreate, planCommit || detail.snapshot.commit, refreshServices))}
       onDeploy={() => void action(async () => { await request(`${base(id)}/deploy`, 'POST', { commit: planCommit, token: plan?.token, images: plan?.images, pull, recreate }); setDeployCommit(planCommit); setPlan(null); setReview('deploy') })}
       onClose={() => { setReview(null); setError('') }} />
     <Modal opened={stopping} onClose={() => setStopping(false)} title={`Stop ${stackName}?`} centered size="sm"><Stack>
@@ -466,6 +477,12 @@ function StackEditor({ id, projectName, onBack, role, onNavigate, pullOnOpen, dr
         }
       })}>{skipDevice ? 'Forget stack' : 'Delete stack'}</Button>
       </>}
+    </Stack></Modal>
+    <Modal opened={refreshImages !== null} onClose={() => { if (!busy) setRefreshImages(null) }} title="Refresh selected images" centered size="md"><Stack>
+      {error && <Alert color="red">{error}</Alert>}
+      <MultiSelect label="Services to refresh" data={Object.entries(refreshImages ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([service, image]) => ({ value: service, label: `${service} — ${image}` }))} value={selectedRefresh} onChange={setSelectedRefresh} disabled={busy} searchable />
+      <Text size="sm" c="dimmed">Services with unchanged image references retain their last deployed digests unless selected.</Text>
+      <Button disabled={!selectedRefresh.length} loading={busy} onClick={() => { setRefreshImages(null); setReview('plan'); void action(() => preparePlan(false, detail.snapshot.commit, selectedRefresh)) }}>Review selected images</Button>
     </Stack></Modal>
     <Modal opened={tagImages !== null} onClose={() => { if (!busy) setTagImages(null) }} closeOnEscape={!busy} closeOnClickOutside={!busy} title="Choose an image tag" size="lg" centered>
       {error && <Alert color="red" mb="sm">{error}</Alert>}

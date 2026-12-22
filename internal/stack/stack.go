@@ -244,6 +244,7 @@ type Plan struct {
 	Services    []string                      `json:"services"`
 	ProjectName string                        `json:"projectName"`
 	Images      map[string]string             `json:"images"`
+	Platforms   map[string]string             `json:"platforms,omitempty"`
 	ImageReview map[string]ServiceImageReview `json:"imageReview,omitempty"`
 }
 

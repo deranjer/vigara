@@ -66,3 +66,11 @@ func TestApplyDiagnosticsKeepsBoundedTail(t *testing.T) {
 		t.Fatal("diagnostics did not retain the bounded tail")
 	}
 }
+
+func TestRegistryPullFailureIdentifiesReviewedServiceWithoutRawOutput(t *testing.T) {
+	image := "ghcr.io/example/app@sha256:" + strings.Repeat("a", 64)
+	message := describeRegistryPullFailure("db Error 429 Too Many Requests: secret", map[string]string{"db": image})
+	if !strings.Contains(message, image) || !strings.Contains(message, "rate limit") || strings.Contains(message, "secret") {
+		t.Fatal(message)
+	}
+}
