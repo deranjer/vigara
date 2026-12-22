@@ -264,7 +264,7 @@ New downloads contain `vigara-agent.exe` (Windows) or `vigara-agent` (Linux). Th
 
 Installers recognize the original `VigiraAgent` / `vigira-agent.service` installations and migrate their saved state without creating a new device. Original files remain available for rollback. Windows migration preserves the service environment and supports the original LocalSystem installation; a custom account or binary path requires manual migration. Linux migration retains the legacy service account so operator-managed backup files and configuration remain accessible.
 
-Before upgrading an agent, rename `VIGIRA_*` variables to `VIGARA_*` in its service environment, including systemd drop-ins and environment files or the Windows service environment. Carry over the existing values.
+Rename `VIGIRA_*` variables to `VIGARA_*` in the agent service environment, including systemd drop-ins and environment files or the Windows service environment. Carry over the existing values. The agent also recognizes the known legacy service variables during binary-only self-updates. Explicit modern settings take precedence; an explicit `VIGARA_DOCKER_ENABLED` setting selects the modern Docker configuration group, so leftover legacy Docker permissions are ignored.
 
 Windows capacity collection covers mounted local drives. Protected system/recovery volumes do not suppress other measurements. A drive without disk-performance support has no throughput series; actual access failures still identify the affected drive rather than reporting a false zero.
 
