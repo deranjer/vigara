@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Alert, Button, Group, Loader, SegmentedControl, Skeleton, Table, Text, Title } from '@mantine/core'
 import { runLimited } from './container-utils'
 import { isInUse, resourcesPath, sizeLabel, type ImageRow, type NetworkRow, type VolumeRow } from './resource-utils'
-import { formatMetric } from './metric-utils'
+import { formatDockerMemory } from './metric-utils'
 import { activityItems, attentionItems, deviceRows, greeting, realDate, relativeTime, topContainers, type OverviewAudit, type OverviewDevice, type OverviewHost, type OverviewIncident, type OverviewStack, type OverviewUpdate } from './overview-utils'
 import { route, type Route } from './route'
 import { StatusText } from './status'
@@ -179,7 +179,7 @@ export function Overview({ userName, onNavigate }: { userName: string; onNavigat
             return <Table.Tr key={`${c.deviceId}/${c.name}`} className={hostId ? 'device-row' : undefined} onClick={hostId ? () => onNavigate(route('containers', hostId, c.name)) : undefined}>
               <Table.Td><span className="vg-cell-name"><span><b>{c.name}</b><small>{c.device}</small></span></span></Table.Td>
               <Table.Td w="45%"><span className="vg-bar" style={{ width: '100%' }}><i data-tone="info" style={{ width: `${share}%` }} /></span></Table.Td>
-              <Table.Td ta="right" className="vg-num">{formatMetric(c.memoryBytes, 'By')}</Table.Td>
+              <Table.Td ta="right" className="vg-num">{formatDockerMemory(c.memoryBytes)}</Table.Td>
               <Table.Td ta="right"><Text size="sm" c="dimmed" className="vg-num">{c.cpu === null ? '—' : `${c.cpu.toFixed(1)}% CPU`}</Text></Table.Td>
             </Table.Tr>
           })}</Table.Tbody></Table>}

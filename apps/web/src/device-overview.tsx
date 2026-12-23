@@ -6,7 +6,7 @@ import type { HostEntry } from './container-utils'
 import { driveUsage } from './device-info-utils'
 import { getJson, type Device } from './device-types'
 import { compareValues, containersByStack, gigabytes, osName, shortUptime, type DeviceTab } from './device-utils'
-import { formatMetric } from './metric-utils'
+import { formatDockerMemory, formatMetric } from './metric-utils'
 import { topContainers, worstDisk } from './overview-utils'
 import { route, type Route } from './route'
 import type { TrendResponse } from './trend-utils'
@@ -108,7 +108,7 @@ export function DeviceOverview({ device, host, onNavigate, onOpenTab }: { device
             return <Table.Tr key={c.name} className={device.agentId ? 'device-row' : undefined} onClick={device.agentId ? () => onNavigate(route('containers', device.agentId!, c.name)) : undefined}>
               <Table.Td><b className="vg-ellipsis">{c.name}</b></Table.Td>
               <Table.Td w="38%"><span className="vg-bar" style={{ width: '100%' }}><i data-tone="info" style={{ width: `${share}%` }} /></span></Table.Td>
-              <Table.Td ta="right" className="vg-num">{formatMetric(c.memoryBytes, 'By')}</Table.Td>
+              <Table.Td ta="right" className="vg-num">{formatDockerMemory(c.memoryBytes)}</Table.Td>
             </Table.Tr>
           })}</Table.Tbody></Table>}
         </Panel>

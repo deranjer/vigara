@@ -6,8 +6,9 @@ import { BulkBar } from './container-actions'
 import { ContainerDetail } from './container-detail'
 import { imageRef, matchesSearch, matchesState, rowTone, stackGroups, stateFilterCounts, stateText, usageByContainer, usageKey, type StateFilter, type Usage } from './container-list-utils'
 import { ContainerPanel } from './container-panel'
-import { canManage, fleetRows, formatBytes, portSummary, type FleetRow, type HostEntry } from './container-utils'
+import { canManage, fleetRows, portSummary, type FleetRow, type HostEntry } from './container-utils'
 import { DeviceFilter } from './device-filter'
+import { formatDockerMemory } from './metric-utils'
 import { loadAllDevices } from './device-types'
 import { route as routeOf, type Route } from './route'
 import { deviceScopeAtom, matchesDevice } from './scope'
@@ -128,7 +129,7 @@ function Fleet({ hosts, error, role, refresh, onNavigate, open }: { hosts: HostE
       <Table.Td className="vg-wide"><span className="vg-mono vg-dim">{portSummary(row.ports) || '—'}</span></Table.Td>
       {showDevice && <Table.Td className="vg-wide"><Text size="sm" c="dimmed" className="vg-nowrap">{row.hostName}</Text></Table.Td>}
       {columns.cpu && <Table.Td ta="right" className="vg-num vg-wide">{use?.cpu == null ? '—' : `${use.cpu.toFixed(1)}%`}</Table.Td>}
-      {columns.memory && <Table.Td ta="right" className="vg-num">{use?.memoryBytes == null ? '—' : formatBytes(use.memoryBytes)}</Table.Td>}
+      {columns.memory && <Table.Td ta="right" className="vg-num">{use?.memoryBytes == null ? '—' : formatDockerMemory(use.memoryBytes)}</Table.Td>}
     </Table.Tr>
   }
 

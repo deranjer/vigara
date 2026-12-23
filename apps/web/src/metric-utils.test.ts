@@ -3,6 +3,17 @@ import { chartRows, convertRate, formatMetric, normalizeSeries, type MetricSerie
 import { compareSemver } from './semver'
 
 describe('metric transformations', () => {
+  it('uses Docker CLI units and precision only for container memory', () => {
+    const memory = (bytes: number) => formatMetric(bytes, 'By', undefined, 'docker_memory_usage_bytes')
+    expect(memory(0)).toBe('0 B')
+    expect(memory(1024)).toBe('1 KiB')
+    expect(memory(258.61 * 1024 ** 2)).toBe('258.6 MiB')
+    expect(memory(42.951 * 1024 ** 2)).toBe('42.95 MiB')
+    expect(memory(2.1031 * 1024 ** 3)).toBe('2.103 GiB')
+    expect(formatMetric(30.61 * 1024 ** 3, 'By', undefined, 'docker_memory_limit_bytes')).toBe('30.61 GiB')
+    expect(formatMetric(1e9, 'By')).toBe('1 GB')
+  })
+
   it('converts bytes per second to decimal byte and bit units', () => {
     expect(convertRate(1_000_000, 'MB/s')).toBe(1)
     expect(convertRate(125_000, 'Mb/s')).toBe(1)
