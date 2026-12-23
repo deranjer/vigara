@@ -39,7 +39,17 @@ export function formatDuration(seconds: number): string {
   return parts.join(' ')
 }
 
-export function formatMetric(value: number, unit: string, rateUnit: RateUnit | 'bytes' | 'bits' = 'bytes'): string {
+// Docker CLI uses binary units and four significant digits for memory.
+export function formatDockerMemory(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '—'
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB']
+  let index = 0
+  while (bytes >= 1024 && index < units.length - 1) { bytes /= 1024; index++ }
+  return `${Number(bytes.toPrecision(4))} ${units[index]}`
+}
+
+export function formatMetric(value: number, unit: string, rateUnit: RateUnit | 'bytes' | 'bits' = 'bytes', name?: string): string {
+  if (name === 'docker_memory_usage_bytes' || name === 'docker_memory_limit_bytes') return formatDockerMemory(value)
   if (unit === 's') return formatDuration(value)
   if (unit === 'By/s' || unit === 'bytes/s') {
     if (rateUnit !== 'bytes' && rateUnit !== 'bits') return `${new Intl.NumberFormat(undefined, { maximumSignificantDigits: 4 }).format(convertRate(value, rateUnit))} ${rateUnit}`

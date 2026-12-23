@@ -216,7 +216,7 @@ function HistoryChart({ loading, series, history, normalized, onZoom, rateUnit, 
     if (!props.active || !props.payload?.length) return null
     return <Card withBorder shadow="sm" p="xs">{props.payload.map((item) => {
       const index = Number(item.dataKey.replace('series_', '')); const original = item.payload[`actual_${index}`]; const itemSeries = series[index]
-      return original == null || !itemSeries ? null : <Text key={item.dataKey} size="xs">{name(itemSeries)}: {formatMetric(original, itemSeries.unit, rateUnit)} · {new Date(Number(item.payload.timestamp)).toLocaleString()}</Text>
+      return original == null || !itemSeries ? null : <Text key={item.dataKey} size="xs">{name(itemSeries)}: {formatMetric(original, itemSeries.unit, rateUnit, itemSeries.name)} · {new Date(Number(item.payload.timestamp)).toLocaleString()}</Text>
     })}</Card>
   }
   if (!series.length) return <Stack h={260} pos="relative" align="center" justify="center"><LoadingOverlay visible={loading} /><Text c="dimmed" size="sm">{emptyMessage}</Text></Stack>

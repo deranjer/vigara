@@ -27,7 +27,7 @@ function Trend({ card, history, loading, failed, rateUnit }: { card: MonitoringC
         series={rows.chartSeries.map((item, index) => ({ name: item.name, label: measurementName(series[index]!.name), color: colors[index % colors.length]! }))}
         withXAxis={false} withYAxis={false} gridAxis="none" withDots={false} strokeWidth={2} curveType="linear" connectNulls={false}
         lineProps={({ name }) => ({ dot: isolatedMetricDot(rows.data, name) })}
-        valueFormatter={value => formatMetric(value, unit, rateUnit)}
+        valueFormatter={value => formatMetric(value, unit, rateUnit, series[0]?.name)}
         xAxisProps={{ type: 'number', domain: history ? [new Date(history.windowStart).getTime(), new Date(history.windowEnd).getTime()] : ['dataMin', 'dataMax'] }}
         yAxisProps={{ domain: unit === '%' ? [0, 100] : [0, 'auto'] }}
         tooltipProps={{ labelFormatter: value => new Date(Number(value)).toLocaleString() }}
@@ -50,7 +50,7 @@ function ResourceCard({ card, history, loading, failed, rateUnit, logicalCpus, o
       {card.metrics.map(metric => <div key={`${metric.name}:${labelKey(metric.labels)}`}>
         <Group gap={5}>{card.trends.length > 1 && <span className="monitoring-series-dot" style={{ background: `var(--mantine-color-${colors[Math.max(0, card.trends.indexOf(metric)) % colors.length]!.replace('.', '-')})` }} />}<Text size="xs" c="dimmed">{measurementName(metric.name)}</Text></Group>
         <Group gap={5} wrap="nowrap">
-          <Text size={metric === primary ? 'xl' : 'lg'} fw={metric === primary ? 700 : 500}>{Number.isFinite(metric.value) ? formatMetric(metric.value, metric.unit, rateUnit) : 'Unavailable'}</Text>
+          <Text size={metric === primary ? 'xl' : 'lg'} fw={metric === primary ? 700 : 500}>{Number.isFinite(metric.value) ? formatMetric(metric.value, metric.unit, rateUnit, metric.name) : 'Unavailable'}</Text>
           <Tooltip label="Create alert">
             <ActionIcon size="sm" variant="subtle" aria-label={`Create alert for ${measurementName(metric.name)} · ${card.title}`} onClick={() => onCreateAlert(metric)}>
               <IconBellPlus size={15} />

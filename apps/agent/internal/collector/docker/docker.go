@@ -160,7 +160,28 @@ type cpuStats struct {
 type memStats struct {
 	Usage *uint64 `json:"usage"`
 	Limit *uint64 `json:"limit"`
+	Stats struct {
+		TotalInactiveFile *uint64 `json:"total_inactive_file"`
+		InactiveFile      uint64  `json:"inactive_file"`
+	} `json:"stats"`
 }
+
+// Match docker stats on Linux. Prefer the hierarchical cgroup v1 counter
+// over the local one, and ignore inconsistent samples to avoid underflow.
+func (m memStats) workingSet() (uint64, bool) {
+	if m.Usage == nil {
+		return 0, false
+	}
+	used := *m.Usage
+	if v := m.Stats.TotalInactiveFile; v != nil && *v < used {
+		return used - *v, true
+	}
+	if v := m.Stats.InactiveFile; v < used {
+		return used - v, true
+	}
+	return used, true
+}
+
 type networkStat struct {
 	Rx *uint64 `json:"rx_bytes"`
 	Tx *uint64 `json:"tx_bytes"`
@@ -223,14 +244,15 @@ func (c *Collector) Collect(ctx context.Context) Result {
 			}
 		}
 		current := sample{at: time.Now().UTC()}
-		if s.Memory.Usage != nil {
-			add("docker_memory_usage_bytes", float64(*s.Memory.Usage), "By")
+		used, hasUsage := s.Memory.workingSet()
+		if hasUsage {
+			add("docker_memory_usage_bytes", float64(used), "By")
 		}
 		if s.Memory.Limit != nil && *s.Memory.Limit > 0 {
 			add("docker_memory_limit_bytes", float64(*s.Memory.Limit), "By")
 		}
-		if s.Memory.Usage != nil && s.Memory.Limit != nil && *s.Memory.Limit > 0 {
-			add("docker_memory_used_percent", 100*float64(*s.Memory.Usage)/float64(*s.Memory.Limit), "%")
+		if hasUsage && s.Memory.Limit != nil && *s.Memory.Limit > 0 {
+			add("docker_memory_used_percent", 100*float64(used)/float64(*s.Memory.Limit), "%")
 		}
 		if s.CPU.Usage.Total != nil && s.CPU.System != nil {
 			current.cpu = *s.CPU.Usage.Total

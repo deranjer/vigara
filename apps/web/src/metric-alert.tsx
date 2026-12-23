@@ -60,7 +60,7 @@ export function MetricAlert({ device, metric, rule, onClose, onSaved }: {
         <Group gap="xs"><Text fw={600}>{device.name}</Text><Badge variant="light">{device.source === 'synology-snmp' ? 'SNMP' : metricSource(metric.name)}</Badge></Group>
         <Text size="sm" ff="monospace" style={{ overflowWrap: 'anywhere' }}>{metric.name}</Text>
         {Object.entries(metric.labels ?? {}).map(([key, value]) => <Text key={key} size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>{key} = {value}</Text>)}
-        {metric.value !== undefined && <Text size="sm" c="dimmed">Selected value {formatMetric(metric.value, metric.unit)}</Text>}
+        {metric.value !== undefined && <Text size="sm" c="dimmed">Selected value {formatMetric(metric.value, metric.unit, undefined, metric.name)}</Text>}
       </Stack>
       {error && <Alert color="red">{error}</Alert>}
       <TextInput label="Rule name" value={name} onChange={(event) => setName(event.currentTarget.value)} maxLength={120} required />

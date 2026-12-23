@@ -99,7 +99,8 @@ func TestCollectInventoryResourceBaselinesAndFailureIsolation(t *testing.T) {
 			}
 			pids := uint64(3)
 			usage, limit := uint64(1000), uint64(2000)
-			payload := map[string]any{"cpu_stats": map[string]any{"cpu_usage": map[string]any{"total_usage": cpu, "percpu_usage": []uint64{cpu / 2, cpu / 2}}, "system_cpu_usage": sys, "online_cpus": 2}, "memory_stats": map[string]any{"usage": usage, "limit": limit}, "pids_stats": map[string]any{"current": pids}, "networks": map[string]any{"eth0": map[string]uint64{"rx_bytes": rx0, "tx_bytes": tx0}, "eth1": map[string]uint64{"rx_bytes": rx1, "tx_bytes": tx1}}}
+			memory := map[string]any{"usage": usage, "limit": limit, "stats": map[string]uint64{"inactive_file": 400}}
+			payload := map[string]any{"cpu_stats": map[string]any{"cpu_usage": map[string]any{"total_usage": cpu, "percpu_usage": []uint64{cpu / 2, cpu / 2}}, "system_cpu_usage": sys, "online_cpus": 2}, "memory_stats": memory, "pids_stats": map[string]any{"current": pids}, "networks": map[string]any{"eth0": map[string]uint64{"rx_bytes": rx0, "tx_bytes": tx0}, "eth1": map[string]uint64{"rx_bytes": rx1, "tx_bytes": tx1}}}
 			_ = json.NewEncoder(w).Encode(payload)
 		default:
 			http.Error(w, "synthetic failure", http.StatusInternalServerError)
@@ -122,8 +123,11 @@ func TestCollectInventoryResourceBaselinesAndFailureIsolation(t *testing.T) {
 	}
 	time.Sleep(20 * time.Millisecond)
 	second := c.Collect(context.Background())
-	if got := metricValue(second, "docker_memory_used_percent"); got != 50 {
-		t.Fatalf("memory percent=%v, want 50", got)
+	if got := metricValue(second, "docker_memory_usage_bytes"); got != 600 {
+		t.Fatalf("memory usage=%v, want 600", got)
+	}
+	if got := metricValue(second, "docker_memory_used_percent"); got != 30 {
+		t.Fatalf("memory percent=%v, want 30", got)
 	}
 	if got := metricValue(second, "docker_cpu_capacity_used_percent"); got < 19.9 || got > 20.1 {
 		t.Fatalf("host capacity CPU percent=%v, want about 20", got)
@@ -140,6 +144,31 @@ func TestCollectInventoryResourceBaselinesAndFailureIsolation(t *testing.T) {
 	for _, m := range second.Metrics {
 		if strings.HasPrefix(m.Name, "docker_") && len(m.Labels) != 1 {
 			t.Errorf("resource labels should contain stable ID only: %+v", m)
+		}
+	}
+}
+
+func TestDockerWorkingSet(t *testing.T) {
+	for _, tc := range []struct {
+		input string
+		want  uint64
+		ok    bool
+	}{
+		{`{}`, 0, false},
+		{`{"usage":0}`, 0, true},
+		{`{"usage":100}`, 100, true},
+		{`{"usage":100,"stats":{"total_inactive_file":60,"inactive_file":20}}`, 40, true},
+		{`{"usage":100,"stats":{"total_inactive_file":0,"inactive_file":20}}`, 100, true},
+		{`{"usage":100,"stats":{"total_inactive_file":101,"inactive_file":20}}`, 80, true},
+		{`{"usage":100,"stats":{"inactive_file":100}}`, 100, true},
+		{`{"usage":100,"stats":{"inactive_file":110}}`, 100, true},
+	} {
+		var m memStats
+		if err := json.Unmarshal([]byte(tc.input), &m); err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := m.workingSet(); got != tc.want || ok != tc.ok {
+			t.Errorf("%s: got (%d, %t), want (%d, %t)", tc.input, got, ok, tc.want, tc.ok)
 		}
 	}
 }
