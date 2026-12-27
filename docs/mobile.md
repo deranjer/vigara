@@ -36,7 +36,7 @@ Choose **Open interactive terminal** for the bundled xterm.js screen, or **Open 
 Enter the server address on the sign-in screen. HTTPS is strongly recommended; plain HTTP works for trusted LANs and the
 app warns when it is used. If the server sets `VIGARA_COOKIE_SECURE=true` it only works over HTTPS. Certificates that
 chain to a system or user-installed CA are accepted. The session cookie is encrypted with an Android Keystore key in app-private preferences, excluded
-from Android backup and device transfer, and cleared on sign-out or when the server address changes. Ordinary sessions last 30 days. On HTTPS servers with `VIGARA_COOKIE_SECURE=true`, select **Stay signed in on this device** for automatic renewal during app use. Sign in again after 90 days of inactivity or one year. Revoke a phone in Account → Remembered devices. The server rotates the renewal credential and 12-hour cookie together. A lost renewal response can require a fresh login. Use Show or Hide to check a password as you type. Passwords are masked again when the app goes into the background.
+from Android backup and device transfer, and cleared on sign-out or when the server address changes. Ordinary sessions last 30 days. On HTTPS servers with `VIGARA_COOKIE_SECURE=true`, select **Stay signed in on this device** for automatic renewal during app use. Sign in again after 90 days of inactivity or one year. Revoke a lost phone in Settings → Account → Remembered devices on web or from the Account screen on another phone. The server rotates the renewal credential and 12-hour cookie together. A lost renewal response can require a fresh login. Use Show or Hide to check a password as you type. Passwords are masked again when the app goes into the background.
 
 ## Notifications
 

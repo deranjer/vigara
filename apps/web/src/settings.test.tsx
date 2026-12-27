@@ -15,6 +15,7 @@ describe('settings', () => {
     for (const hidden of ['Users &amp; access', 'Git repository', 'Scheduled tasks', 'Agents &amp; updates', 'Container registries']) expect(html).not.toContain(hidden)
     // A section the role cannot see falls back to Account.
     expect(html).toContain('Change password')
+    expect(html).toContain("Remembered devices")
   })
   it('lists every section for admins under You and Server', () => {
     const html = render('admin', 'account')

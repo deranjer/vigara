@@ -97,8 +97,8 @@ internal class PersistentCookieJar(private val prefs: SharedPreferences, private
 }
 
 /**
- * The only network entry point. Authentication is the server's HttpOnly session cookie, exactly as
- * the web UI uses, so no server changes are needed. Every call runs on the IO dispatcher.
+ * Requests use the regular session cookie. Only opted-in devices can renew it.
+ * Serialized renewal happens before sending a request, without replaying mutations.
  */
 class VigaraApi(context: Context) {
     private val prefs = context.getSharedPreferences("vigara_session", Context.MODE_PRIVATE)
@@ -111,10 +111,13 @@ class VigaraApi(context: Context) {
     private fun renewIfNeeded(request: Request) {
         val origin = serverUrl
         val target = request.url
-        if (!foreground || !target.isHttps || !target.toString().startsWith("$origin/")) return
+        if (!target.isHttps || !target.toString().startsWith("$origin/")) return
         if (target.encodedPath in setOf("/api/auth/login", "/api/setup/status", "/api/setup/first-user")) return
         if (jar.loadForRequest(target).any { it.name == "vigira_session" && it.expiresAt > System.currentTimeMillis() + 60_000 }) return
         val token = vault.read("renewal", origin) ?: return
+        // Compose polling may continue after onStop. Do not let a background
+        // 401 kick out a remembered user or let polling reset the idle deadline.
+        if (!foreground) throw ApiException(0, "Session renewal paused while in background.")
         val refresh = Request.Builder().url("$origin/api/auth/refresh")
             .header("X-Vigara-Renewal", token).post("{}".toRequestBody(JSON_TYPE)).build()
         renewalClient.newCall(refresh).execute().use { result ->
@@ -211,7 +214,10 @@ class VigaraApi(context: Context) {
                 if (path in setOf("/api/auth/login", "/api/auth/password", "/api/setup/first-user")) {
                     val renewal = response.header("X-Vigara-Renewal")
                     vault.write("renewal", serverUrl, renewal)
-                    if (rememberDevice && renewal.isNullOrBlank()) throw ApiException(0, "Server does not support extended login. Uncheck Stay signed in.")
+                    if (rememberDevice && renewal.isNullOrBlank()) {
+                        jar.clear()
+                        throw ApiException(0, "Server does not support extended login. Uncheck Stay signed in.")
+                    }
                 }
                 text
             }
