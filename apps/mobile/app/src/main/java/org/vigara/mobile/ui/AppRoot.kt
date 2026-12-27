@@ -137,9 +137,9 @@ private fun MainShell(api: VigaraApi, user: User, onUserChanged: (User) -> Unit,
     val openAlerts = rememberLoad(pollMs = 60_000) { runCatching { api.get<List<Incident>>("/api/alerts/incidents").count { it.bucket() == "open" } }.getOrDefault(0) }
     val tabRoutes = tabs.map { it.route }.toSet()
     val go = { route: String -> if (route in tabRoutes) nav.goTab(route) else nav.navigate(route) }
-    val activity = androidx.compose.ui.platform.LocalContext.current as android.app.Activity
+    val activity = androidx.activity.compose.LocalActivity.current
     // An enabled phone re-registers on start so the server always has its current endpoint.
-    LaunchedEffect(user.id) { Push.refresh(activity) }
+    LaunchedEffect(user.id, activity) { activity?.let { Push.refresh(it) } }
     val openRequest by Push.openRequest.collectAsState()
     LaunchedEffect(openRequest) { openRequest?.let { go(it); Push.openRequest.value = null; openAlerts.refresh() } }
     val backStack by nav.currentBackStackEntryAsState()

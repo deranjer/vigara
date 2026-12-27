@@ -144,12 +144,9 @@ fun StackFilesTab(state: StackEditState, snackbar: SnackbarHostState, canEdit: B
         }
         if (current == null) EmptyState("No files.")
         else if (isEncrypted(current)) InfoBanner("$current is encrypted. Use the Env tab to reveal or replace its values.")
-        else OutlinedTextField(
-            state.files[current].orEmpty(), { v -> if (canEdit) state.files = state.files + (current to v) },
-            readOnly = !canEdit, modifier = Modifier.fillMaxWidth().weight(1f),
-            textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 16.sp),
-            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii),
-        )
+        else CodeEditor(current, state.files[current].orEmpty(), canEdit && !state.busy, Modifier.fillMaxWidth().weight(1f)) {
+            state.files = state.files + (current to it)
+        }
         if (canEdit) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton({ scope.launch { if (state.run { state.persist() }) snackbar.showSnackbar("Draft stored. Git and running services are unchanged.") } }, enabled = !state.busy && state.unpersisted) { Text("Keep draft") }

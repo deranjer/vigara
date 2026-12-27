@@ -69,8 +69,7 @@ private const val IDLE_MINUTES = 15
 
 /**
  * An interactive shell over the server's terminal WebSocket (container exec or device shell).
- * Input is typed in a field and sent with Enter; common control keys have buttons. Full-screen
- * programs such as vim or top do not render, but shells, logs, package managers and most CLI tools do.
+ * Choose a local xterm.js screen or a line-oriented Compose fallback.
  */
 @Composable
 fun TerminalPanel(
@@ -84,6 +83,7 @@ fun TerminalPanel(
 ) {
     if (blocker != null) { InfoBanner(blocker, Modifier.padding(16.dp)); return }
 
+    var full by remember { mutableStateOf(false) }
     var shell by remember { mutableStateOf("auto") }
     var user by remember { mutableStateOf("") }
     var status by remember { mutableStateOf(TermStatus.IDLE) }
@@ -99,6 +99,20 @@ fun TerminalPanel(
     DisposableEffect(Unit) { onDispose { close() } }
 
     val userValid = user.isBlank() || Regex("^[A-Za-z0-9_.-]{1,64}(:[A-Za-z0-9_.-]{1,64})?$").matches(user.trim())
+
+    if (full) {
+        androidx.activity.compose.BackHandler { full = false }
+        val path = buildString {
+            append(basePath).append('?')
+            if (shell != "auto") append("shell=").append(Uri.encode(shell)).append('&')
+            if (allowUser && user.isNotBlank()) append("user=").append(Uri.encode(user.trim())).append('&')
+        }
+        Column(Modifier.fillMaxSize()) {
+            OutlinedButton({ full = false }) { Text("Disconnect · $name") }
+            FullTerminal(api, path, name)
+        }
+        return
+    }
 
     fun connect() {
         close(); buffer.clear(); buffer.cols = cols; message = ""; status = TermStatus.CONNECTING
@@ -140,7 +154,8 @@ fun TerminalPanel(
                     supportingText = { if (!userValid) Text("Use a user name or number, optionally followed by :group.") },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Button({ connect() }, enabled = userValid) { Text(if (status == TermStatus.IDLE) "Open terminal" else "Reconnect") }
+                Button({ full = true }, enabled = userValid) { Text("Open interactive terminal") }
+                OutlinedButton({ connect() }, enabled = userValid) { Text(if (status == TermStatus.IDLE) "Open line terminal" else "Reconnect line terminal") }
                 if (status == TermStatus.FAILED) Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
         } else {
