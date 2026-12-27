@@ -34,7 +34,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import org.vigara.mobile.ui.common.PasswordField
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
@@ -153,7 +153,7 @@ private fun BackupEditDialog(api: VigaraApi, base: String, initial: ManagedConfi
                 OutlinedTextField(serverRepository, { serverRepository = it }, label = { Text("Same repository as the server sees it (for browsing)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 if (!existing) {
                     Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(initialize, { initialize = it; password = "" }); Text("Create a new encrypted repository") }
-                    if (!initialize) OutlinedTextField(password, { password = it }, label = { Text("Existing repository password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    if (!initialize) PasswordField(password, { password = it }, "Existing repository password", modifier = Modifier.fillMaxWidth(), enabled = !busy)
                 }
                 Text("Days", style = MaterialTheme.typography.labelMedium)
                 weekdayNames.chunked(4).forEach { chunk ->

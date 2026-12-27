@@ -235,3 +235,46 @@ func TestLoginCannotIssueSessionUsingPasswordChangedDuringLogin(t *testing.T) {
 		t.Fatalf("login issued a session after password changed: %v", err)
 	}
 }
+
+func TestRememberDeviceHTTP(t *testing.T) {
+	service, _ := testAuthServiceWithMigrations(t, "000001_initial_schema.up.sql", "000024_device_sessions.up.sql")
+	_, err := service.CreateFirstUser(context.Background(), "owner", "Owner", "original passphrase", "original passphrase")
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := chi.NewRouter()
+	router.Use(service.SessionMiddleware, service.WriteGuard)
+	RegisterAPI(humachi.New(router, huma.DefaultConfig("test", "1")), service, true)
+	request := func(method, path, body string, cookie *http.Cookie, header, value string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "/api/auth/"+path, strings.NewReader(body))
+		if cookie != nil {
+			r.AddCookie(cookie)
+		}
+		if header != "" {
+			r.Header.Set(header, value)
+		}
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		if w.Code >= 300 {
+			t.Fatalf("%s returned %d %s", path, w.Code, w.Body.String())
+		}
+		return w
+	}
+	const login = `{"username":"owner","password":"original passphrase"}`
+	web := request("POST", "login", login, nil, "", "")
+	if web.Header().Get("X-Vigara-Renewal") != "" || web.Result().Cookies()[0].MaxAge < 29*86400 {
+		t.Fatal("web login changed")
+	}
+	mobile := request("POST", "login", login, nil, "X-Vigara-Device", "Pixel")
+	fresh := request("POST", "refresh", "{}", nil, "X-Vigara-Renewal", mobile.Header().Get("X-Vigara-Renewal"))
+	list := request("GET", "devices", "", web.Result().Cookies()[0], "", "")
+	var devices []deviceInfo
+	if err = json.Unmarshal(list.Body.Bytes(), &devices); err != nil || len(devices) != 1 {
+		t.Fatal(err, list.Body.String())
+	}
+	request("DELETE", "devices?id="+devices[0].ID, "", web.Result().Cookies()[0], "", "")
+	if _, err = service.rotateDevice(context.Background(), fresh.Header().Get("X-Vigara-Renewal")); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatal("revoked device renewed", err)
+	}
+}

@@ -189,7 +189,7 @@ func (s *Service) registerGrants(mux *http.ServeMux, recorder *audit.Recorder) {
 // Individual container handlers still check the target and exact operation.
 func restrictedRoute(method, path string) bool {
 	switch path {
-	case "/api/auth/me", "/api/auth/logout", "/api/auth/password", "/api/auth/login", "/api/version", "/api/setup/status":
+	case "/api/auth/devices", "/api/auth/refresh", "/api/auth/me", "/api/auth/logout", "/api/auth/password", "/api/auth/login", "/api/version", "/api/setup/status":
 		return true
 	case "/api/containers":
 		return method == http.MethodGet

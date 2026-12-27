@@ -28,7 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import org.vigara.mobile.ui.common.PasswordField
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
@@ -49,6 +49,7 @@ fun LoginScreen(api: VigaraApi, initialError: String?, onSignedIn: (User) -> Uni
     var displayName by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
+    var stay by remember { mutableStateOf(false) }
     var setupRequired by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(initialError) }
@@ -70,7 +71,11 @@ fun LoginScreen(api: VigaraApi, initialError: String?, onSignedIn: (User) -> Uni
                         put("password", password); put("confirmPassword", confirm)
                     }).user
                 } else {
-                    api.post<UserEnvelope>("/api/auth/login", buildJsonObject { put("username", username.trim()); put("password", password) }).user
+                    org.vigara.mobile.data.AppJson.decodeFromString<UserEnvelope>(
+                        api.send("POST", "/api/auth/login", buildJsonObject {
+                            put("username", username.trim()); put("password", password)
+                        }, rememberDevice = stay)
+                    ).user
                 }
                 api.lastUsername = username.trim()
                 onSignedIn(user)
@@ -109,17 +114,16 @@ fun LoginScreen(api: VigaraApi, initialError: String?, onSignedIn: (User) -> Uni
         if (setupRequired) {
             OutlinedTextField(displayName, { displayName = it }, label = { Text("Display name") }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
         }
-        OutlinedTextField(
-            password, { password = it }, label = { Text("Password") }, singleLine = true, enabled = !busy,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth(),
-        )
+        PasswordField(password, { password = it }, "Password", modifier = Modifier.fillMaxWidth(), enabled = !busy)
         if (setupRequired) {
-            OutlinedTextField(
-                confirm, { confirm = it }, label = { Text("Confirm password (12+ characters)") }, singleLine = true, enabled = !busy,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth(),
-            )
+            PasswordField(confirm, { confirm = it }, "Confirm password (12+ characters)", modifier = Modifier.fillMaxWidth(), enabled = !busy)
+        }
+        if (!setupRequired) {
+            androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                androidx.compose.material3.Checkbox(stay, { stay = it }, enabled = !busy)
+                Text("Stay signed in on this device")
+            }
+            if (stay) Text("HTTPS required. Sign in again after 90 days idle or one year.", style = MaterialTheme.typography.bodySmall)
         }
         Button(onClick = ::submit, enabled = !busy && server.isNotBlank() && username.isNotBlank() && password.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
             if (busy) Spinner() else Text(if (setupRequired) "Create account" else "Sign in")

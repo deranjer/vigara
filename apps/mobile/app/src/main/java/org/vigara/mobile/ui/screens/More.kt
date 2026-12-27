@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -34,8 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import org.vigara.mobile.ui.common.PasswordField
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
@@ -110,8 +108,6 @@ fun AccountScreen(api: VigaraApi, user: User, onBack: () -> Unit, onUserChanged:
     var done by remember { mutableStateOf(false) }
     val version = rememberLoad { runCatching { api.get<VersionInfo>("/api/version").version }.getOrDefault("") }
     val context = androidx.compose.ui.platform.LocalContext.current
-    val pw = PasswordVisualTransformation()
-    val kb = KeyboardOptions(keyboardType = KeyboardType.Password)
 
     AppScaffold("Account", onBack = onBack) { padding ->
         Column(Modifier.padding(padding).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -125,9 +121,9 @@ fun AccountScreen(api: VigaraApi, user: User, onBack: () -> Unit, onUserChanged:
             SectionTitle("Change password")
             if (done) InfoBanner("Password changed.")
             error?.let { ErrorBanner(it) }
-            OutlinedTextField(current, { current = it; done = false }, label = { Text("Current password") }, singleLine = true, visualTransformation = pw, keyboardOptions = kb, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(next, { next = it; done = false }, label = { Text("New password (12+ characters)") }, singleLine = true, visualTransformation = pw, keyboardOptions = kb, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(confirm, { confirm = it; done = false }, label = { Text("Confirm new password") }, singleLine = true, visualTransformation = pw, keyboardOptions = kb, modifier = Modifier.fillMaxWidth())
+            PasswordField(current, { current = it; done = false }, "Current password", modifier = Modifier.fillMaxWidth(), enabled = !busy)
+            PasswordField(next, { next = it; done = false }, "New password (12+ characters)", modifier = Modifier.fillMaxWidth(), enabled = !busy)
+            PasswordField(confirm, { confirm = it; done = false }, "Confirm new password", modifier = Modifier.fillMaxWidth(), enabled = !busy)
             Button(enabled = !busy && current.isNotEmpty() && next.length >= 12 && next == confirm, onClick = {
                 scope.launch {
                     busy = true; error = null
@@ -140,6 +136,24 @@ fun AccountScreen(api: VigaraApi, user: User, onBack: () -> Unit, onUserChanged:
                 }
             }) { if (busy) Spinner() else Text("Change password") }
 
+            SectionTitle("Remembered devices")
+            val devices = rememberLoad { api.get<List<RememberedDevice>>("/api/auth/devices") }
+            devices.error?.let { ErrorBanner(it) }
+            devices.data?.forEach { device ->
+                ListItem(headlineContent = { Text(device.label) },
+                    supportingContent = { Text("Last renewed " + device.lastUsed) },
+                    trailingContent = {
+                        TextButton({
+                            scope.launch {
+                                try {
+                                    api.delete("/api/auth/devices?id=" + device.id)
+                                    devices.refresh()
+                                    api.get<UserEnvelope>("/api/auth/me")
+                                } catch (e: ApiException) { error = e.message }
+                            }
+                        }) { Text("Revoke") }
+                    })
+            }
             SectionTitle("Session")
             OutlinedButton({
                 scope.launch {
@@ -255,7 +269,7 @@ private fun CreateUserDialog(api: VigaraApi, onDone: () -> Unit) {
                 error?.let { ErrorBanner(it) }
                 OutlinedTextField(username, { username = it }, label = { Text("Username") }, singleLine = true)
                 OutlinedTextField(display, { display = it }, label = { Text("Display name") }, singleLine = true)
-                OutlinedTextField(password, { password = it }, label = { Text("Password (12+ characters)") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                PasswordField(password, { password = it }, "Password (12+ characters)", enabled = !busy)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("viewer", "operator", "admin").forEach { r -> FilterChip(role == r, { role = r }, label = { Text(r) }) }
                 }
@@ -276,3 +290,6 @@ private fun CreateUserDialog(api: VigaraApi, onDone: () -> Unit) {
         dismissButton = { TextButton(onDone, enabled = !busy) { Text("Cancel") } },
     )
 }
+
+@kotlinx.serialization.Serializable
+private data class RememberedDevice(val id: String, val label: String, val lastUsed: String)

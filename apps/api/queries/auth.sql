@@ -45,4 +45,4 @@ WHERE token_hash = $1;
 
 -- name: DeleteExpiredSessions :exec
 DELETE FROM user_sessions
-WHERE expires_at <= now();
+WHERE expires_at <= now() AND NOT EXISTS (SELECT 1 FROM device_sessions d WHERE d.session_id=user_sessions.id AND d.valid_until>now() AND d.last_used>now()-interval '90 days');

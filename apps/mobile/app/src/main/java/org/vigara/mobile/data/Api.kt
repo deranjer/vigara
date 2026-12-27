@@ -40,17 +40,25 @@ val AppJson = Json {
 }
 
 /** Keeps the server's session cookie across restarts. Only cookies for the signed-in server are stored. */
-class PersistentCookieJar(private val prefs: SharedPreferences) : CookieJar {
+internal class PersistentCookieJar(private val prefs: SharedPreferences, private val vault: SessionVault) : CookieJar {
     private val cookies = mutableListOf<Cookie>()
 
     init {
         val base = prefs.getString(KEY_SERVER, null)?.toHttpUrlOrNull()
         val saved = prefs.getStringSet(KEY_COOKIES, emptySet()).orEmpty()
-        if (base != null) saved.mapNotNullTo(cookies) { Cookie.parse(base, it) }
+        if (base != null) {
+            val encrypted = vault.read("sealed", base.toString())?.lines().orEmpty()
+            (encrypted + saved).mapNotNullTo(cookies) { Cookie.parse(base, it) }
+            if (saved.isNotEmpty()) {
+                persist()
+                prefs.edit().remove(KEY_COOKIES).commit()
+            }
+        }
     }
 
     @Synchronized
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+        if (!matchesServer(url)) return
         for (cookie in cookies) {
             this.cookies.removeAll { it.name == cookie.name && it.domain == cookie.domain && it.path == cookie.path }
             if (cookie.expiresAt > System.currentTimeMillis()) this.cookies.add(cookie)
@@ -60,6 +68,7 @@ class PersistentCookieJar(private val prefs: SharedPreferences) : CookieJar {
 
     @Synchronized
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
+        if (!matchesServer(url)) return emptyList()
         val now = System.currentTimeMillis()
         if (cookies.removeAll { it.expiresAt <= now }) persist()
         return cookies.filter { it.matches(url) }
@@ -72,7 +81,13 @@ class PersistentCookieJar(private val prefs: SharedPreferences) : CookieJar {
     }
 
     private fun persist() {
-        prefs.edit().putStringSet(KEY_COOKIES, cookies.map { it.toString() }.toSet()).apply()
+        val base = prefs.getString(KEY_SERVER, null)?.toHttpUrlOrNull() ?: return
+        vault.write("sealed", base.toString(), cookies.joinToString("\n"))
+    }
+
+    private fun matchesServer(url: HttpUrl): Boolean {
+        val base = prefs.getString(KEY_SERVER, null)?.toHttpUrlOrNull() ?: return false
+        return base.scheme == url.scheme && base.host == url.host && base.port == url.port
     }
 
     companion object {
@@ -87,13 +102,47 @@ class PersistentCookieJar(private val prefs: SharedPreferences) : CookieJar {
  */
 class VigaraApi(context: Context) {
     private val prefs = context.getSharedPreferences("vigara_session", Context.MODE_PRIVATE)
-    private val jar = PersistentCookieJar(prefs)
+    private val vault = SessionVault(prefs)
+    private val jar = PersistentCookieJar(prefs, vault)
+    @Volatile var foreground = false
+    private val renewalClient = OkHttpClient.Builder().followRedirects(false).retryOnConnectionFailure(false).build()
+
+    @Synchronized
+    private fun renewIfNeeded(request: Request) {
+        val origin = serverUrl
+        val target = request.url
+        if (!foreground || !target.isHttps || !target.toString().startsWith("$origin/")) return
+        if (target.encodedPath in setOf("/api/auth/login", "/api/setup/status", "/api/setup/first-user")) return
+        if (jar.loadForRequest(target).any { it.name == "vigira_session" && it.expiresAt > System.currentTimeMillis() + 60_000 }) return
+        val token = vault.read("renewal", origin) ?: return
+        val refresh = Request.Builder().url("$origin/api/auth/refresh")
+            .header("X-Vigara-Renewal", token).post("{}".toRequestBody(JSON_TYPE)).build()
+        renewalClient.newCall(refresh).execute().use { result ->
+            if (result.code == 401) {
+                vault.write("renewal", origin, null)
+                jar.clear()
+                unauthorized.value++
+                throw ApiException(401, "Sign in again.")
+            }
+            val next = result.header("X-Vigara-Renewal")
+            val fresh = Cookie.parseAll(target, result.headers)
+            if (!result.isSuccessful || next.isNullOrBlank() || fresh.none { it.name == "vigira_session" })
+                throw ApiException(result.code, "Could not renew session. Retry when connected.")
+            vault.write("renewal", origin, next)
+            jar.saveFromResponse(target, fresh)
+        }
+    }
 
     /** Incremented whenever the server answers 401 so the UI can return to the sign-in screen. */
     val unauthorized = MutableStateFlow(0)
 
     private val http = OkHttpClient.Builder()
         .cookieJar(jar)
+        .addInterceptor { chain ->
+            val request = chain.request()
+            renewIfNeeded(request)
+            chain.proceed(request)
+        }
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
@@ -112,18 +161,22 @@ class VigaraApi(context: Context) {
     val hasServer: Boolean get() = serverUrl.isNotEmpty()
 
     /** Normalises what the user typed: adds https:// when no scheme is present and drops path/trailing slash. */
-    fun setServer(input: String): String? {
+    @Synchronized fun setServer(input: String): String? {
         var text = input.trim()
         if (text.isEmpty()) return null
         if (!text.contains("://")) text = "https://$text"
         val url = text.toHttpUrlOrNull() ?: return null
         val normalised = url.newBuilder().encodedPath("/").query(null).fragment(null).build().toString().trimEnd('/')
-        if (normalised != serverUrl) jar.clear()
+        if (normalised != serverUrl) forgetSession()
         serverUrl = normalised
         return normalised
     }
 
-    fun forgetSession() = jar.clear()
+    @Synchronized fun forgetSession() {
+        vault.write("renewal", serverUrl, null)
+        jar.clear()
+        android.webkit.CookieManager.getInstance().removeAllCookies(null)
+    }
 
     private fun url(path: String): HttpUrl =
         (serverUrl + path).toHttpUrlOrNull() ?: throw ApiException(0, "The server address is not valid.")
@@ -138,7 +191,7 @@ class VigaraApi(context: Context) {
     }
 
     /** Sends a request and returns the response body text. */
-    suspend fun send(method: String, path: String, body: JsonElement? = null): String = withContext(Dispatchers.IO) {
+    suspend fun send(method: String, path: String, body: JsonElement? = null, rememberDevice: Boolean = false): String = withContext(Dispatchers.IO) {
         val builder = Request.Builder().url(url(path))
         val requestBody = when {
             body != null -> body.toString().toRequestBody(JSON_TYPE)
@@ -147,10 +200,19 @@ class VigaraApi(context: Context) {
         }
         builder.method(method, requestBody)
         builder.header("Accept", "application/json")
+        if (rememberDevice && path == "/api/auth/login") {
+            if (!serverUrl.startsWith("https://")) throw ApiException(0, "Extended login requires HTTPS.")
+            builder.header("X-Vigara-Device", android.os.Build.MODEL.filter { it.code in 32..126 }.take(80).ifBlank { "Android" })
+        }
         try {
             http.newCall(builder.build()).execute().use { response ->
                 val text = response.body?.string().orEmpty()
                 if (!response.isSuccessful) throw failure(response, text)
+                if (path in setOf("/api/auth/login", "/api/auth/password", "/api/setup/first-user")) {
+                    val renewal = response.header("X-Vigara-Renewal")
+                    vault.write("renewal", serverUrl, renewal)
+                    if (rememberDevice && renewal.isNullOrBlank()) throw ApiException(0, "Server does not support extended login. Uncheck Stay signed in.")
+                }
                 text
             }
         } catch (error: ApiException) {
