@@ -51,7 +51,7 @@ import org.vigara.mobile.ui.common.formatTime
 import org.vigara.mobile.ui.common.rememberLoad
 import org.vigara.mobile.ui.common.relativeTime
 
-private val buckets = listOf("open" to "Open", "acknowledged" to "Acknowledged", "muted" to "Muted", "resolved" to "Resolved")
+private val buckets = listOf("open" to "Open", "acknowledged" to "Acknowledged", "muted" to "Muted", "resolved" to "Resolved", "events" to "Events")
 
 fun severityColor(incident: Incident): Color = when {
     incident.status != "firing" -> Palette.good
@@ -73,7 +73,7 @@ fun AlertsScreen(api: VigaraApi, onOpenDevice: (String) -> Unit, onRules: () -> 
         Column(Modifier.padding(padding)) {
             val grouped = incidents.data.orEmpty().groupBy { it.bucket() }
             ChipRowWithoutAll(buckets.map { (id, label) -> id to (grouped[id]?.size?.let { "$label $it" } ?: label) }, bucket) { bucket = it }
-            LoadedContent(incidents) { list ->
+            if (bucket == "events") Timeline(api, onOpenDevice) else LoadedContent(incidents) { list ->
                 val shown = inboxOrder(list.filter { it.bucket() == bucket }).let { if (bucket == "resolved") it.sortedByDescending { i -> i.resolvedAt } else it }
                 if (shown.isEmpty()) EmptyState(if (bucket == "open") "No open alerts. Everything looks healthy." else "Nothing here.")
                 else LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
@@ -163,6 +163,24 @@ private fun IncidentSheet(api: VigaraApi, incident: Incident, snackbar: Snackbar
             }
             OutlinedTextField(note, { note = it }, placeholder = { Text("Add a note") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
             Button({ val body = note.trim(); act("Note added.") { api.postUnit("$base/notes", buildJsonObject { put("body", body) }); note = "" } }, enabled = !busy && note.isNotBlank()) { Text("Add note") }
+        }
+    }
+}
+
+@kotlinx.serialization.Serializable
+private data class AlertEvent(val at: String, val kind: String, val summary: String = "", val deviceName: String = "", val deviceId: String = "")
+
+@Composable
+private fun Timeline(api: VigaraApi, onOpenDevice: (String) -> Unit) {
+    val events = rememberLoad(pollMs = 30_000) { api.get<List<AlertEvent>>("/api/alerts/timeline") }
+    LoadedContent(events) { rows ->
+        if (rows.isEmpty()) EmptyState("No recent events")
+        LazyColumn {
+            items(rows) { event ->
+                TwoLineRow(event.summary.ifBlank { event.kind }, "${formatTime(event.at)} · ${event.kind} · ${event.deviceName}") {
+                    if (event.deviceId.isNotBlank()) onOpenDevice(event.deviceId)
+                }
+            }
         }
     }
 }

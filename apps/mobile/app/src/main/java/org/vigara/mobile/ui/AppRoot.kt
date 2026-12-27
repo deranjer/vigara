@@ -214,6 +214,7 @@ private fun MainShell(api: VigaraApi, user: User, onUserChanged: (User) -> Unit,
             }
             composable("alerts") { AlertsScreen(api, onOpenDevice = { nav.navigate("device/${Uri.encode(it)}") }, onRules = { nav.navigate("alert-rules") }) }
             composable("notifications") { PushSettingsScreen(api, onBack = { nav.popBackStack() }) }
+            composable("channels") { org.vigara.mobile.ui.screens.ChannelsScreen(api) { nav.popBackStack() } }
             composable("account") { AccountScreen(api, user, onBack = { nav.popBackStack() }, onUserChanged = onUserChanged, onSignedOut = onSignedOut) }
             composable("admin") { AdminScreen(api, user, onBack = { nav.popBackStack() }) }
         }

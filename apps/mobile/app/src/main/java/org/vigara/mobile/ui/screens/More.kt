@@ -77,6 +77,7 @@ fun MoreScreen(user: User, onNavigate: (String) -> Unit) {
             MoreRow("Volumes", "Docker volumes per host") { onNavigate("resources/volume") }
             SectionTitle("This phone", Modifier.padding(horizontal = 16.dp))
             MoreRow("Notifications", "Get alerts on this phone through ntfy or another push app") { onNavigate("notifications") }
+            MoreRow("Alert delivery", "Channels, phones and quiet hours") { onNavigate("channels") }
             SectionTitle("Integrations", Modifier.padding(horizontal = 16.dp))
             MoreRow("Claude and ChatGPT (MCP)", "Connection URL and connected applications") { onNavigate("mcp") }
             if (user.isAdmin) MoreRow("Git settings", "Repository for stack storage") { onNavigate("git-settings") }

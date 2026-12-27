@@ -245,10 +245,11 @@ private fun SnapshotBrowser(
 fun AlertRulesScreen(api: VigaraApi, user: User, onBack: () -> Unit) {
     val rules = rememberLoad(pollMs = 30_000) { api.get<List<AlertRule>>("/api/alerts/rules") }
     val devices = rememberLoad { api.inventory().devices }
+    var editing by remember { mutableStateOf<AlertRule?>(null) }
     var creating by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    AppScaffold("Alert rules", onBack = onBack, snackbar = snackbar, actions = { if (user.canOperate) TextButton({ creating = true }) { Text("Add") } }) { padding ->
+    AppScaffold("Alert rules", onBack = onBack, snackbar = snackbar, actions = { if (user.isAdmin) TextButton({ creating = true }) { Text("Add") } }) { padding ->
         Column(Modifier.padding(padding)) {
             LoadedContent(rules) { list ->
                 if (list.isEmpty()) EmptyState("No alert rules yet.")
@@ -262,19 +263,20 @@ fun AlertRulesScreen(api: VigaraApi, user: User, onBack: () -> Unit) {
                             }
                             Text("${r.kind.replace('_', ' ')} · $deviceName", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(describe(r), style = MaterialTheme.typography.bodySmall)
-                            if (r.enabled && user.canOperate) TextButton({
+                            if (user.isAdmin) TextButton({ editing = r }) { Text("Edit · " + r.severity) }
+                            if (user.isAdmin) TextButton({
                                 scope.launch {
-                                    try { api.postUnit("/api/alerts/rules/${r.id}/disable") } catch (e: ApiException) { snackbar.showSnackbar(e.message ?: "Could not disable the rule.") }
+                                    try { api.postUnit("/api/alerts/rules/${r.id}/${if (r.enabled) "disable" else "enable"}") } catch (e: ApiException) { snackbar.showSnackbar(e.message ?: "Could not disable the rule.") }
                                     rules.refresh()
                                 }
-                            }) { Text("Disable") }
+                            }) { Text(if (r.enabled) "Disable" else "Enable") }
                         }
                     }
                 }
             }
         }
     }
-    if (creating) CreateRuleDialog(api, devices.data.orEmpty(), onDone = { creating = false; rules.refresh() })
+    if (creating || editing != null) CreateRuleDialog(api, devices.data.orEmpty(), editing, onDone = { editing = null; creating = false; rules.refresh() })
 }
 
 private fun describe(r: AlertRule): String = when (r.kind) {
@@ -286,18 +288,21 @@ private fun describe(r: AlertRule): String = when (r.kind) {
 }
 
 @Composable
-private fun CreateRuleDialog(api: VigaraApi, devices: List<Device>, onDone: () -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var kind by remember { mutableStateOf("device_unavailable") }
-    var deviceId by remember { mutableStateOf("") }
-    var staleMin by remember { mutableStateOf("10") }
-    var metric by remember { mutableStateOf("cpu_used_percent") }
-    var operator by remember { mutableStateOf("gt") }
-    var threshold by remember { mutableStateOf("90") }
-    var sustainMin by remember { mutableStateOf("5") }
-    var policyKey by remember { mutableStateOf("") }
-    var overdueHours by remember { mutableStateOf("26") }
-    var graceMin by remember { mutableStateOf("0") }
+private fun CreateRuleDialog(api: VigaraApi, devices: List<Device>, rule: AlertRule?, onDone: () -> Unit) {
+    val cfg = rule?.config
+    var severity by remember { mutableStateOf(rule?.severity ?: "warning") }
+    val builtIn = rule?.kind in listOf("image_update", "pinned_image")
+    var name by remember { mutableStateOf(rule?.name ?: "") }
+    var kind by remember { mutableStateOf(rule?.kind ?: "device_unavailable") }
+    var deviceId by remember { mutableStateOf(cfg?.deviceId ?: "") }
+    var staleSeconds by remember { mutableStateOf(cfg?.staleAfterSeconds?.toString() ?: "600") }
+    var metric by remember { mutableStateOf(cfg?.metric ?: "cpu_used_percent") }
+    var operator by remember { mutableStateOf(cfg?.operator ?: "gt") }
+    var threshold by remember { mutableStateOf(cfg?.threshold?.toString() ?: "90") }
+    var sustainSeconds by remember { mutableStateOf(cfg?.sustainSeconds?.toString() ?: "300") }
+    var policyKey by remember { mutableStateOf(cfg?.policyKey ?: "") }
+    var intervalSeconds by remember { mutableStateOf(cfg?.intervalSeconds?.toString() ?: "93600") }
+    var graceSeconds by remember { mutableStateOf(cfg?.graceSeconds?.toString() ?: "0") }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -305,32 +310,37 @@ private fun CreateRuleDialog(api: VigaraApi, devices: List<Device>, onDone: () -
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDone() },
-        title = { Text("New alert rule") },
+        title = { Text(if (rule == null) "New alert rule" else "Edit rule") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 error?.let { ErrorBanner(it) }
                 OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                listOf("device_unavailable" to "Device unavailable", "threshold" to "Metric threshold", "backup_failure" to "Backup failure", "backup_overdue" to "Backup overdue").chunked(2).forEach { pair ->
+                Row { listOf("warning", "critical").forEach { level ->
+                    FilterChip(severity == level, { severity = level }, label = { Text(level) })
+                } }
+                if (rule == null) listOf("device_unavailable" to "Device unavailable", "threshold" to "Metric threshold", "backup_failure" to "Backup failure", "backup_overdue" to "Backup overdue").chunked(2).forEach { pair ->
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { pair.forEach { (k, l) -> FilterChip(kind == k, { kind = k }, label = { Text(l) }) } }
                 }
+                if (!builtIn) {
                 Text(if (needsDevice) "Device (required)" else "Device (optional)", style = MaterialTheme.typography.labelMedium)
                 if (!needsDevice) FilterChip(deviceId.isEmpty(), { deviceId = "" }, label = { Text("All devices") })
                 devices.forEach { d -> FilterChip(deviceId == d.id, { deviceId = d.id }, label = { Text(d.name) }) }
                 when (kind) {
-                    "device_unavailable" -> OutlinedTextField(staleMin, { staleMin = it }, label = { Text("No data for (minutes)") }, singleLine = true)
+                    "device_unavailable" -> OutlinedTextField(staleSeconds, { staleSeconds = it }, label = { Text("No data for (seconds)") }, singleLine = true)
                     "threshold" -> {
                         Text("Metric", style = MaterialTheme.typography.labelMedium)
                         listOf("cpu_used_percent", "memory_used_percent", "filesystem_free_bytes", "filesystem_total_bytes", "memory_available_bytes").forEach { m -> FilterChip(metric == m, { metric = m }, label = { Text(m.replace('_', ' ')) }) }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("gt" to ">", "gte" to "≥", "lt" to "<", "lte" to "≤").forEach { (v, l) -> FilterChip(operator == v, { operator = v }, label = { Text(l) }) } }
                         OutlinedTextField(threshold, { threshold = it }, label = { Text(if (metric.endsWith("percent")) "Threshold (%)" else "Threshold (bytes)") }, singleLine = true)
-                        OutlinedTextField(sustainMin, { sustainMin = it }, label = { Text("Sustained for (minutes)") }, singleLine = true)
+                        OutlinedTextField(sustainSeconds, { sustainSeconds = it }, label = { Text("Sustained for (seconds)") }, singleLine = true)
                     }
                     else -> {
                         OutlinedTextField(policyKey, { policyKey = it }, label = { Text("Policy key") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        if (kind == "backup_overdue") OutlinedTextField(overdueHours, { overdueHours = it }, label = { Text("Overdue after (hours)") }, singleLine = true)
+                        if (kind == "backup_overdue") OutlinedTextField(intervalSeconds, { intervalSeconds = it }, label = { Text("Overdue after (seconds)") }, singleLine = true)
                     }
                 }
-                OutlinedTextField(graceMin, { graceMin = it }, label = { Text("Grace period (minutes)") }, singleLine = true)
+                OutlinedTextField(graceSeconds, { graceSeconds = it }, label = { Text("Grace period (seconds)") }, singleLine = true)
+                }
             }
         },
         confirmButton = {
@@ -340,20 +350,26 @@ private fun CreateRuleDialog(api: VigaraApi, devices: List<Device>, onDone: () -
                     try {
                         val config = buildJsonObject {
                             if (deviceId.isNotEmpty()) put("deviceId", deviceId)
-                            put("graceSeconds", (graceMin.toIntOrNull() ?: 0) * 60)
+                            put("graceSeconds", (graceSeconds.toIntOrNull() ?: 0))
                             when (kind) {
-                                "device_unavailable" -> put("staleAfterSeconds", (staleMin.toIntOrNull() ?: 10) * 60)
-                                "threshold" -> { put("metric", metric); put("operator", operator); put("threshold", threshold.toDoubleOrNull() ?: 0.0); put("sustainSeconds", (sustainMin.toIntOrNull() ?: 0) * 60) }
+                                "device_unavailable" -> put("staleAfterSeconds", (staleSeconds.toIntOrNull() ?: 10))
+                                "threshold" -> { put("metric", metric); put("operator", operator); put("threshold", threshold.toDoubleOrNull() ?: 0.0); put("sustainSeconds", (sustainSeconds.toIntOrNull() ?: 0)) }
                                 "backup_failure" -> put("policyKey", policyKey.trim())
-                                else -> { put("policyKey", policyKey.trim()); put("intervalSeconds", (overdueHours.toIntOrNull() ?: 26) * 3600) }
+                                else -> { put("policyKey", policyKey.trim()); put("intervalSeconds", (intervalSeconds.toIntOrNull() ?: 26)) }
                             }
                         }
-                        api.postUnit("/api/alerts/rules", buildJsonObject { put("name", name.trim()); put("kind", kind); put("config", config) })
+                        val body = buildJsonObject {
+                            put("name", name.trim()); put("severity", severity)
+                            if (rule == null) put("kind", kind)
+                            if (!builtIn) put("config", config)
+                        }
+                        if (rule == null) api.postUnit("/api/alerts/rules", body)
+                        else api.putUnit("/api/alerts/rules/${rule.id}", body)
                         onDone()
                     } catch (e: ApiException) { error = e.message }
                     busy = false
                 }
-            }) { if (busy) Spinner() else Text("Create") }
+            }) { if (busy) Spinner() else Text(if (rule == null) "Create" else "Save") }
         },
         dismissButton = { TextButton(onDone, enabled = !busy) { Text("Cancel") } },
     )
