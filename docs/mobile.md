@@ -4,42 +4,32 @@ title: "Android mobile client"
 
 `apps/mobile` is a native Android (Kotlin, Jetpack Compose) client for a Vigara server. It is separate from the
 [Android companion](android.md), which is an enrolled agent that uploads selected files. The mobile client is an
-operator console: you sign in with a normal Vigara user and it calls the same `/api` as the web UI. No server
-changes are needed.
+operator console: you sign in with a normal Vigara user and it calls the same `/api` as the web UI. Extended login requires a server with migration 24 and secure cookies.
 
 ## Features
 
-| Area | What you can do |
+| Area | Android workflows |
 | --- | --- |
-| Devices | Health list, host details, current metrics, trend charts (1h to 90d), alerts, backup policies and recent runs, availability schedule (read-only) |
-| Containers | Fleet across hosts with search and filters; per-container overview, logs (snapshot or live), live CPU/memory/network stats; start, stop, restart, pause, resume, kill, remove, recreate (with image pull) |
-| Stacks | Status and runtime counts, start/stop all, view saved or draft files, revision history, deploy with plan preview, deployment history and reconcile |
-| Terminals | Container exec and device shell over the server's WebSocket |
-| Docker resources | Images, networks, volumes per host; remove, prune with dry-run preview, pull image |
-| Image updates | Update overview and "Check all" |
-| Alerts | Incident list, acknowledgement, muting, notes, rule creation and disabling, push notifications on this phone through UnifiedPush (see below) |
-| Account / admin | Change password, sign out; admins manage users and roles and scheduled tasks |
+| Overview | Paginated inventory, alerts, CPU trends for the five busiest devices and unused Docker resources by host |
+| Devices | Current metrics, charts, telemetry delivery, awake schedules, maintenance, agent updates, reinstall and device deletion |
+| Enrollment | Installer downloads, managed backups, Docker and mounted file access on compatible agents |
+| Monitors | TCP targets, TP-Link credentials and tests, Synology SNMP, MIB browsing and numeric OID tracking |
+| Containers | Lifecycle, logs, stats, terminal, recreate, mount browsing and version-checked text edits |
+| Docker | Images, networks, volumes, dry-run pruning, connection tests and registry credentials |
+| Stacks | File drafts, environment secrets, imports, Git setup, history, revision loading, deployment plans, reconciliation, comparisons, tags, removal preview, publications and profile bindings |
+| Image updates | Checks, tracking tags, ignored containers, global maintenance, stack policy exclusions and confirmed service updates |
+| Alerts | Acknowledge, mute, notes, timeline, rule creation, editing and toggles |
+| Delivery | UnifiedPush, phone management, ntfy, Gotify, Discord, quiet hours and routing |
+| Backups | Fleet policies, history, uncovered named volumes, recovery and snapshot downloads |
+| Administration | Users, global roles, scheduled tasks, bundle retention, recent audit events and MCP instructions |
 
-For global roles, Docker actions require an operator or admin account on hosts with
-manage (or deploy for stacks) access.
+Advanced controls depend on the server role and host capabilities. Restricted accounts still lack the dedicated web Shared Resources screen and grant editor. Backup paths are entered as the agent sees them. Select an uncovered volume to prefill its mountpoint.
 
-Also included: interactive terminals (container exec and device shell), stack file editing with draft/save/discard,
-encrypted environment reveal and replace, stack creation and import, Git repository settings (including GitHub App
-setup in an in-app browser), managed backup setup, snapshot browsing and download, alert rule creation, device
-enrollment (saves the one-use installer zip), and MCP connection details and connected-application management.
+## Editor and terminals
 
-See the [mobile parity and login plan](https://github.com/deranjer/vigara/blob/main/apps/mobile/PLAN.md) for the feature comparison and proposed milestones.
+The stack editor checks YAML syntax locally. Files with compose in the YAML filename also get top-level and service key suggestions and diagnostics from the web Compose schema. Server validation still applies. The changes view shows the region between the first and last changed lines per file.
 
-Limits compared with the web UI:
-
-- The terminal is a line-oriented emulator. Shells, logs, package managers and most CLI tools work; full-screen
-  programs (vim, nano, htop) do not render. Typing is sent on Enter, with buttons for Tab, Esc, Ctrl-C/D/L and arrows.
-- Stack files are edited as plain text (no Monaco, completion or Compose schema validation). The server still
-  validates on save.
-- Backup folders are typed one per line instead of browsed on the device.
-- Enrollment omits managed-backup, mounted-file and reinstall options; use the web UI for those.
-- Restricted accounts lack the web Shared Resources view and grant editor.
-- Stack profiles/placements and reinstalling an existing device's agent remain web-only.
+Choose **Open interactive terminal** for the bundled xterm.js screen, or **Open line terminal** for a command field with dedicated control keys. Both use the existing terminal WebSocket. Leaving the screen closes the session. The interactive view only loads packaged assets and sends terminal input and resize events through a local bridge. To refresh the bundled assets after installing workspace dependencies, run `sh apps/mobile/app/src/main/assets/terminal/sync.sh`.
 
 ## Connecting
 

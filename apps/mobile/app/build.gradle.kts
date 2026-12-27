@@ -96,8 +96,17 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
+    implementation("org.yaml:snakeyaml:2.5")
     implementation(libs.unifiedpush.connector)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 }
+
+// Keep offline field suggestions tied to the same Compose schema as web.
+val composeSchema by tasks.registering(Sync::class) {
+    from("../../web/src") { include("compose-spec.json", "compose-spec.LICENSE") }
+    into(layout.buildDirectory.dir("generated/assets/compose"))
+}
+android.sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/assets/compose").get().asFile)
+tasks.named("preBuild") { dependsOn(composeSchema) }
