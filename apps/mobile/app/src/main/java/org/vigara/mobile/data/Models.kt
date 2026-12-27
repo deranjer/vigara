@@ -182,7 +182,7 @@ data class FleetRow(val host: HostEntry, val container: ContainerInfo)
     val deviceId: String = "", val staleAfterSeconds: Int = 0, val metric: String = "", val operator: String = "",
     val threshold: Double = 0.0, val sustainSeconds: Int = 0, val graceSeconds: Int = 0, val policyKey: String = "", val intervalSeconds: Int = 0,
 )
-@Serializable data class AlertRule(val id: String = "", val name: String = "", val kind: String = "", val enabled: Boolean = true, val config: RuleConfig = RuleConfig(), val createdAt: String = "")
+@Serializable data class AlertRule(val severity: String = "warning", val id: String = "", val name: String = "", val kind: String = "", val enabled: Boolean = true, val config: RuleConfig = RuleConfig(), val createdAt: String = "")
 
 // ---- Stack setup, import and Git ----
 @Serializable data class SetupDevice(val agentId: String = "", val name: String = "", val managedRoot: String = "", val message: String = "")

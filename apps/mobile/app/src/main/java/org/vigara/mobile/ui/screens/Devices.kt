@@ -99,7 +99,7 @@ fun DeviceDetailScreen(api: VigaraApi, user: User, id: String, onBack: () -> Uni
                     1 -> DeviceTrends(api, d)
                     2 -> DeviceAlerts(api, d)
                     3 -> DeviceBackups(api, user, d)
-                    4 -> DeviceSchedule(api, d)
+                    4 -> DeviceSchedule(api, d, user)
                     else -> TerminalPanel(
                         api, "/api/containers/${android.net.Uri.encode(d.agentId.orEmpty())}/shell", d.name, null,
                         "This opens a shell on the device itself, running as the agent service account (often root or LocalSystem).",
@@ -249,12 +249,12 @@ private fun PolicyCard(api: VigaraApi, policy: BackupPolicy) {
 }
 
 @Composable
-private fun DeviceSchedule(api: VigaraApi, device: Device) {
+private fun DeviceSchedule(api: VigaraApi, device: Device, user: User) {
     val availability = rememberLoad(device.id) { api.get<Availability>("/api/devices/${device.id}/availability") }
     LoadedContent(availability) { a ->
         LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
             item {
-                InfoBanner("Availability rules tell Vigara when this device is expected to be awake, so sleeping machines do not raise offline alerts. Edit them in the web UI.")
+                InfoBanner("Availability rules tell Vigara when this device is expected to be awake, so sleeping machines do not raise offline alerts.")
                 SectionTitle("Now")
                 KeyValue("Expected awake", if (a.expectedAwake) "Yes" else "No")
                 KeyValue("Maintenance", if (a.maintenanceActive) "Active" else "None")
@@ -266,6 +266,7 @@ private fun DeviceSchedule(api: VigaraApi, device: Device) {
                     KeyValue("Hours", "${awake.start} – ${awake.end}")
                     KeyValue("Time zone", awake.timezone)
                 }
+                if (user.isAdmin) ScheduleEditor(api, device.id, a, availability::refresh)
                 if (a.maintenance.isNotEmpty()) {
                     SectionTitle("Maintenance windows")
                     a.maintenance.forEach { KeyValue(formatTime(it.startsAt), "until ${formatTime(it.endsAt)}") }
