@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Alert, Badge, Button, Card, Group, PasswordInput, Stack, Text, TextInput, Title } from '@mantine/core'
 import { PasswordWhitespaceWarning } from './password-warning'
 
@@ -50,5 +50,59 @@ export function Account({ user, onChanged, onSessionExpired }: { user: AccountUs
         <Button type="submit" loading={busy} disabled={!currentPassword || newPassword.length < 12 || newPassword !== confirmation} style={{ alignSelf: 'flex-start' }}>Change password</Button>
       </Stack></form>
     </Stack></Card>
+    <RememberedDevices key={String(success)} onSessionExpired={onSessionExpired} />
   </Stack></section>
+}
+
+type RememberedDevice = { id: string; label: string; lastUsed: string; validUntil: string }
+
+function RememberedDevices({ onSessionExpired }: { onSessionExpired: () => void }) {
+  const [devices, setDevices] = useState<RememberedDevice[] | null>(null)
+  const [error, setError] = useState('')
+  const [revoking, setRevoking] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    const controller = new AbortController()
+    async function load() {
+      const response = await fetch('/api/auth/devices', { signal: controller.signal, cache: 'no-store' })
+      if (!response.ok) throw new Error('Could not list remembered devices.')
+      const rows = await response.json() as RememberedDevice[]
+      if (!controller.signal.aborted) setDevices(rows ?? [])
+    }
+    void load().catch(() => {
+      if (!controller.signal.aborted) setError('Could not list remembered devices.')
+    })
+    return () => controller.abort()
+  }, [attempt])
+
+  async function revoke(device: RememberedDevice) {
+    if (!window.confirm(`Sign out ${device.label}? This device will need your password to sign in again.`)) return
+    setRevoking(device.id)
+    setError('')
+    try {
+      const response = await fetch('/api/auth/devices?id=' + encodeURIComponent(device.id), { method: 'DELETE' })
+      if (response.status === 401) { onSessionExpired(); return }
+      if (!response.ok) throw new Error()
+      setDevices(rows => rows?.filter(row => row.id !== device.id) ?? [])
+    } catch {
+      setError('Could not sign out that device. Check your connection and retry.')
+    } finally { setRevoking('') }
+  }
+
+  return <Card withBorder radius="md" padding="lg"><Stack>
+    <Group justify="space-between">
+      <Title order={3}>Remembered devices</Title>
+      <Button size="xs" variant="default" disabled={!!revoking} onClick={() => { setError(''); setAttempt(value => value + 1) }}>Refresh</Button>
+    </Group>
+    <Text size="sm" c="dimmed">Phones with extended sign-in appear here. Sign out a lost phone to revoke its session and prevent renewal.</Text>
+    {error && <Alert color="red" role="alert">{error}</Alert>}
+    {!devices && !error && <Text>Loading devices…</Text>}
+    {devices?.length === 0 && <Text>No remembered devices.</Text>}
+    {devices?.map(device => <Group key={device.id} justify="space-between">
+      <div><Text fw={600}>{device.label}</Text>
+        <Text size="sm" c="dimmed">Last renewal {new Date(device.lastUsed).toLocaleString()} · Expires by {new Date(device.validUntil).toLocaleDateString()}</Text>
+      </div>
+      <Button color="red" variant="light" loading={revoking === device.id} disabled={!!revoking} onClick={() => void revoke(device)}>Sign out device</Button>
+    </Group>)}
+  </Stack></Card>
 }

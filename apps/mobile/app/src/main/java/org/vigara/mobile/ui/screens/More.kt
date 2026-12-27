@@ -142,7 +142,7 @@ fun AccountScreen(api: VigaraApi, user: User, onBack: () -> Unit, onUserChanged:
             }) { if (busy) Spinner() else Text("Change password") }
 
             SectionTitle("Remembered devices")
-            val devices = rememberLoad { api.get<List<RememberedDevice>>("/api/auth/devices") }
+            val devices = rememberLoad(done) { api.get<List<RememberedDevice>>("/api/auth/devices") }
             devices.error?.let { ErrorBanner(it) }
             devices.data?.forEach { device ->
                 ListItem(headlineContent = { Text(device.label) },
@@ -164,8 +164,9 @@ fun AccountScreen(api: VigaraApi, user: User, onBack: () -> Unit, onUserChanged:
                 scope.launch {
                     // A signed-out phone should stop getting this server's alerts.
                     if (org.vigara.mobile.push.Push.status.value.enabled) org.vigara.mobile.push.Push.disable(context, api)
-                    runCatching { api.postUnit("/api/auth/logout") }
+                    val revoked = runCatching { api.postUnit("/api/auth/logout") }.isSuccess
                     api.forgetSession()
+                    if (!revoked) android.widget.Toast.makeText(context, "Signed out locally. Revoke this phone under Remembered devices on the web.", android.widget.Toast.LENGTH_LONG).show()
                     onSignedOut()
                 }
             }) { Text("Sign out") }

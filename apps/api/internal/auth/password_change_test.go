@@ -273,6 +273,19 @@ func TestRememberDeviceHTTP(t *testing.T) {
 	if err = json.Unmarshal(list.Body.Bytes(), &devices); err != nil || len(devices) != 1 {
 		t.Fatal(err, list.Body.String())
 	}
+	if _, err = service.CreateUser(context.Background(), "other", "Another user", "another passphrase", RoleAdmin); err != nil {
+		t.Fatal(err)
+	}
+	other := request("POST", "login", `{"username":"other","password":"another passphrase"}`, nil, "", "").Result().Cookies()[0]
+	unrelated := request("GET", "devices", "", other, "", "")
+	var visible []deviceInfo
+	if err = json.Unmarshal(unrelated.Body.Bytes(), &visible); err != nil || len(visible) != 0 {
+		t.Fatal("other account could list the phone", err)
+	}
+	request("DELETE", "devices?id="+devices[0].ID, "", other, "", "")
+	if _, err = service.Authenticate(context.Background(), fresh.Result().Cookies()[0].Value); err != nil {
+		t.Fatal("other account revoked the phone", err)
+	}
 	request("DELETE", "devices?id="+devices[0].ID, "", web.Result().Cookies()[0], "", "")
 	if _, err = service.rotateDevice(context.Background(), fresh.Header().Get("X-Vigara-Renewal")); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatal("revoked device renewed", err)
