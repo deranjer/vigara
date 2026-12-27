@@ -46,7 +46,7 @@ import org.vigara.mobile.data.ApiException
 import org.vigara.mobile.data.AppJson
 import org.vigara.mobile.data.BackupSnapshot
 import org.vigara.mobile.data.Device
-import org.vigara.mobile.data.DevicePage
+import org.vigara.mobile.data.inventory
 import org.vigara.mobile.data.ManagedConfig
 import org.vigara.mobile.data.ManagedView
 import org.vigara.mobile.data.SnapshotEntry
@@ -244,7 +244,7 @@ private fun SnapshotBrowser(
 @Composable
 fun AlertRulesScreen(api: VigaraApi, user: User, onBack: () -> Unit) {
     val rules = rememberLoad(pollMs = 30_000) { api.get<List<AlertRule>>("/api/alerts/rules") }
-    val devices = rememberLoad { api.get<DevicePage>("/api/inventory/devices?limit=100&offset=0").devices }
+    val devices = rememberLoad { api.inventory().devices }
     var creating by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
