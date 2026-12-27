@@ -142,6 +142,7 @@ data class FleetRow(val host: HostEntry, val container: ContainerInfo)
 
 // ---- Image updates ----
 @Serializable data class UpdateResult(
+    val manifest: String = "", val service: String = "",
     val runningImage: String = "", val name: String = "", val image: String = "", val status: String = "", val message: String = "",
     val current: String = "", val available: String = "",
 )

@@ -147,7 +147,7 @@ fun StackDetailScreen(api: VigaraApi, user: User, id: String, onBack: () -> Unit
     LaunchedEffect(id) { edit.run { edit.load() } }
     AppScaffold(summary.data?.first?.name?.ifBlank { id } ?: id, onBack = onBack, snackbar = snackbar) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            PrimaryScrollableTabRow(tab, edgePadding = 8.dp) { listOf("Overview", "Files", "Env", "History", "Deploys").forEachIndexed { i, t -> Tab(tab == i, { tab = i }, text = { Text(t) }) } }
+            PrimaryScrollableTabRow(tab, edgePadding = 8.dp) { listOf("Overview", "Files", "Env", "History", "Deploys", "Tools").plus(if (user.isAdmin) listOf("Updates") else emptyList()).forEachIndexed { i, t -> Tab(tab == i, { tab = i }, text = { Text(t) }) } }
             when (tab) {
                 0 -> LoadedContent(summary) { (stack, hosts) ->
                     if (stack == null) EmptyState("This stack no longer exists.")
@@ -155,7 +155,9 @@ fun StackDetailScreen(api: VigaraApi, user: User, id: String, onBack: () -> Unit
                 }
                 1 -> StackFilesTab(edit, snackbar, user.canOperate)
                 2 -> StackEnvTab(api, edit, user.canOperate, snackbar)
-                3 -> StackHistory(api, base)
+                3 -> StackHistory(api, base, edit, user.isAdmin) { tab = 1 }
+                5 -> StackTools(api, id, edit, user.isAdmin, onBack)
+                6 -> UpdatePolicies(api, id)
                 else -> StackDeployments(api, user, base, snackbar)
             }
         }
@@ -275,7 +277,7 @@ private fun StackOverview(
 }
 
 @Composable
-private fun StackHistory(api: VigaraApi, base: String) {
+private fun StackHistory(api: VigaraApi, base: String, edit: StackEditState, admin: Boolean, open: () -> Unit) {
     val history = rememberLoad(base) { api.get<List<StackRevision>>("$base/history") }
     LoadedContent(history) { list ->
         if (list.isEmpty()) { EmptyState("No saved revisions yet."); return@LoadedContent }
@@ -283,6 +285,10 @@ private fun StackHistory(api: VigaraApi, base: String) {
             items(list, key = { it.commit }) { r ->
                 ItemCard {
                     Text(r.message, style = MaterialTheme.typography.titleSmall)
+                    if (admin) org.vigara.mobile.ui.common.Operation("Load into editor", edit.loaded && !edit.unpersisted, "Load revision ${r.commit.take(8)} for review? Saving and deploying are separate.") {
+                        edit.files = api.get<StackDetail>("$base?commit=${r.commit}").snapshot.files
+                        open()
+                    }
                     Text("${r.commit.take(8)} · ${formatTime(r.at)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
