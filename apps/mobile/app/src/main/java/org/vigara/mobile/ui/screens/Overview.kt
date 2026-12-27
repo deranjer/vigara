@@ -1,5 +1,11 @@
 package org.vigara.mobile.ui.screens
 
+import androidx.compose.runtime.*
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.TextButton
+import org.vigara.mobile.data.*
+import org.vigara.mobile.ui.common.LineChart
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,7 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.vigara.mobile.data.Device
-import org.vigara.mobile.data.DevicePage
+import org.vigara.mobile.data.inventory
 import org.vigara.mobile.data.Fleet
 import org.vigara.mobile.data.HostEntry
 import org.vigara.mobile.data.Incident
@@ -67,7 +73,7 @@ fun OverviewScreen(api: VigaraApi, onNavigate: (String) -> Unit, onOpenDevice: (
         val failed = mutableListOf<String>()
         suspend fun <T> part(label: String, block: suspend () -> T): T? = runCatching { block() }.onFailure { failed += label }.getOrNull()
         OverviewData(
-            devices = part("devices") { api.get<DevicePage>("/api/inventory/devices?limit=100&offset=0").devices },
+            devices = part("devices") { api.inventory().devices },
             hosts = part("containers") { api.get<Fleet>("/api/containers").hosts },
             incidents = part("alerts") { api.get<List<Incident>>("/api/alerts/incidents") },
             updates = part("image updates") { api.get<UpdateOverview>("/api/image-updates") },
@@ -96,6 +102,7 @@ fun OverviewScreen(api: VigaraApi, onNavigate: (String) -> Unit, onOpenDevice: (
                             }
                         }
                     }
+                    item { FleetInsights(api, devices, d.hosts.orEmpty(), onNavigate) }
                     if (open.isNotEmpty() || troubled.isNotEmpty()) {
                         item { ListHeader("Needs attention", open.size + troubled.size) }
                         items(open.sortedBy { if (it.severity == "critical") 0 else 1 }.take(5), key = { "a-${it.id}" }) { incident ->
@@ -125,5 +132,47 @@ private fun Stat(label: String, value: String?, tone: Color?, modifier: Modifier
             Text(label.uppercase(), fontSize = 10.sp, letterSpacing = 0.6.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
         Text(value ?: "—", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 2.dp).fillMaxWidth())
+    }
+}
+
+@Composable
+private fun FleetInsights(api: VigaraApi, devices: List<Device>, hosts: List<HostEntry>, go: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    var range by remember { mutableStateOf("24h") }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+        TextButton({ expanded = !expanded }) { Text(if (expanded) "Hide fleet details" else "CPU trends and unused Docker resources") }
+        if (!expanded) return@Column
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("1h", "24h", "7d", "30d").forEach { period ->
+                FilterChip(range == period, { range = period }, label = { Text(period) })
+            }
+        }
+        Text("Highest current CPU usage", style = MaterialTheme.typography.titleSmall)
+        devices.filter { it.percent("cpu_used_percent") != null }.sortedByDescending { it.percent("cpu_used_percent") }.take(5).forEach { device ->
+            val history = rememberLoad(device.id to range, pollMs = 120_000) {
+                api.get<History>("/api/inventory/devices/${device.id}/history?range=$range&metrics=cpu_used_percent")
+            }
+            Text(device.name)
+            LoadedContent(history) {
+                if (it.series.isEmpty()) Text("No history") else LineChart(it.series, "%")
+            }
+        }
+        Text("Unused resources", style = MaterialTheme.typography.titleSmall)
+        hosts.filter { it.state == "ok" }.forEach { host ->
+            val counts = rememberLoad(host.agentId, pollMs = 120_000) {
+                val base = "/api/docker/${host.agentId}"
+                mapOf(
+                    "image" to api.get<ImageList>("$base/images").images.orEmpty().count { it.usedBy.isEmpty() },
+                    "network" to api.get<NetworkList>("$base/networks").networks.orEmpty().count { !it.builtin && it.usedBy.isEmpty() },
+                    "volume" to api.get<VolumeList>("$base/volumes").volumes.orEmpty().count { it.usedBy.isEmpty() },
+                )
+            }
+            Text(host.name)
+            LoadedContent(counts) { totals ->
+                totals.forEach { (kind, count) ->
+                    TextButton({ go("unused/$kind/${android.net.Uri.encode(host.agentId)}") }) { Text("$count unused ${kind}s") }
+                }
+            }
+        }
     }
 }

@@ -61,11 +61,12 @@ import org.vigara.mobile.ui.common.shortId
 private data class ResRow(val ref: String, val title: String, val subtitle: String, val meta: List<Pair<String, String>>, val usedBy: List<String>, val chip: String? = null, val protectedRow: Boolean = false)
 
 @Composable
-fun ResourcesScreen(api: VigaraApi, user: User, kind: String, onBack: () -> Unit) {
+fun ResourcesScreen(api: VigaraApi, user: User, kind: String, onBack: () -> Unit, initialHost: String? = null) {
     val title = when (kind) { "image" -> "Images"; "network" -> "Networks"; else -> "Volumes" }
     val plural = when (kind) { "image" -> "images"; "network" -> "networks"; else -> "volumes" }
     val fleet = rememberLoad { api.get<Fleet>("/api/containers").hosts.filter { it.state == "ok" } }
-    var hostId by remember { mutableStateOf<String?>(null) }
+    var hostId by remember { mutableStateOf(initialHost) }
+    var unused by remember { mutableStateOf(initialHost != null) }
     var search by remember { mutableStateOf("") }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -101,12 +102,13 @@ fun ResourcesScreen(api: VigaraApi, user: User, kind: String, onBack: () -> Unit
     ) { padding ->
         Column(Modifier.padding(padding)) {
             if (hosts.size > 1) ChipRow(hosts.map { it.agentId to it.name }, host?.agentId, { hostId = it ?: hostId }, "")
+            androidx.compose.material3.FilterChip(unused, { unused = !unused }, label = { Text("Unused only") }, modifier = Modifier.padding(horizontal = 12.dp))
             OutlinedTextField(search, { search = it }, singleLine = true, placeholder = { Text("Search") }, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp))
             if (host != null && !mayManage) InfoBanner(if (!user.canOperate) "Your account can view but not change Docker resources." else "Management is not enabled for ${host.name}.", Modifier.padding(horizontal = 12.dp))
             if (fleet.data != null && hosts.isEmpty()) EmptyState("No connected hosts with Docker enabled.")
             else LoadedContent(rows) { list ->
                 val needle = search.trim().lowercase()
-                val shown = list.filter { needle.isEmpty() || (it.title + it.subtitle + it.ref).lowercase().contains(needle) }
+                val shown = list.filter { !unused || (it.usedBy.isEmpty() && !it.protectedRow) }.filter { needle.isEmpty() || (it.title + it.subtitle + it.ref).lowercase().contains(needle) }
                 if (shown.isEmpty()) EmptyState("Nothing to show.")
                 else LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(shown, key = { it.ref }) { row ->

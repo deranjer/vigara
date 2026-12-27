@@ -25,7 +25,7 @@ import org.vigara.mobile.data.Availability
 import org.vigara.mobile.data.BackupJob
 import org.vigara.mobile.data.BackupPolicy
 import org.vigara.mobile.data.Device
-import org.vigara.mobile.data.DevicePage
+import org.vigara.mobile.data.inventory
 import org.vigara.mobile.data.History
 import org.vigara.mobile.data.Incident
 import org.vigara.mobile.data.User
@@ -65,7 +65,7 @@ fun prettyMetric(name: String) = metricLabels[name] ?: name.replace('_', ' ').re
 
 @Composable
 fun DevicesScreen(api: VigaraApi, user: User, onOpen: (String) -> Unit, onAdd: () -> Unit, onBack: (() -> Unit)? = null) {
-    val devices = rememberLoad(pollMs = 30_000) { api.get<DevicePage>("/api/inventory/devices?limit=100&offset=0") }
+    val devices = rememberLoad(pollMs = 30_000) { api.inventory() }
     AppScaffold("Devices", onBack = onBack, actions = { if (user.isAdmin) androidx.compose.material3.TextButton(onAdd) { Text("Add") } }) {
         Column(Modifier.padding(it)) {
             LoadedContent(devices) { page ->
@@ -82,7 +82,7 @@ fun DevicesScreen(api: VigaraApi, user: User, onOpen: (String) -> Unit, onAdd: (
 fun DeviceDetailScreen(api: VigaraApi, user: User, id: String, onBack: () -> Unit) {
     // The list endpoint carries the latest snapshot; the detail page reuses it.
     val device = rememberLoad(id, pollMs = 30_000) {
-        api.get<DevicePage>("/api/inventory/devices?limit=100&offset=0").devices.firstOrNull { it.id == id }
+        api.inventory().devices.firstOrNull { it.id == id }
             ?: throw org.vigara.mobile.data.ApiException(404, "This device no longer exists.")
     }
     var tab by remember { mutableStateOf(0) }
