@@ -44,6 +44,8 @@ type DockerContainerInfo struct {
 	// containers that were not started by Compose.
 	Project string `json:"project,omitempty"`
 	Service string `json:"service,omitempty"`
+	Health  string `json:"health,omitempty"`
+	OneOff  bool   `json:"oneOff,omitempty"`
 	// CaddySites contains only site addresses from recognized reverse-proxy labels.
 	CaddySites []string `json:"caddySites,omitempty"`
 }

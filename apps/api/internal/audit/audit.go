@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -72,6 +73,13 @@ func (r *Recorder) Record(ctx context.Context, event Event) error {
 	if r == nil {
 		return nil
 	}
+	return RecordTx(ctx, r.pool, event)
+}
+
+// RecordTx commits an audit entry with the mutation it describes.
+func RecordTx(ctx context.Context, tx interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}, event Event) error {
 	event.Action = strings.TrimSpace(event.Action)
 	if event.Action == "" || strings.TrimSpace(event.ActorName) == "" {
 		return errors.New("audit event needs an action and an actor")
@@ -92,7 +100,7 @@ func (r *Recorder) Record(ctx context.Context, event Event) error {
 	if len(encoded) > maxDetailBytes {
 		encoded = []byte(`{"truncated":true}`)
 	}
-	_, err = r.pool.Exec(ctx, `INSERT INTO audit_events(actor_user_id, actor_name, action, target_kind, target_id, agent_id, outcome, detail)
+	_, err = tx.Exec(ctx, `INSERT INTO audit_events(actor_user_id, actor_name, action, target_kind, target_id, agent_id, outcome, detail)
 VALUES (NULLIF($1,'')::uuid, $2, $3, $4, $5, NULLIF($6,'')::uuid, $7, $8::jsonb)`,
 		event.ActorID, clip(event.ActorName, 128), clip(event.Action, 64), clip(event.TargetKind, 64), clip(event.TargetID, 256), event.AgentID, event.Outcome, string(encoded))
 	if err != nil {

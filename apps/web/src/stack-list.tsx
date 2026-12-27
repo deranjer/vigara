@@ -11,6 +11,7 @@ import { runStackActions } from './stack-actions'
 import { stackBrowserLinks } from './stack-browser-links'
 import { NewStack, type ApprovedTarget } from './stack-management'
 import { bulkStacks, excludedFromBulk, filterStacks, isReverseProxy, matchesStackFilter, stackActionBlocker, stackActionTargets, stackFilterCounts, stackLabels, stackRuntimeBadge, stackStatus, stacksWithUpdates, type StackAction, type StackFilter, type StackHost, type StackLabel, type StackSummary } from './stack-list-utils'
+import { PublishedServices } from './published-services'
 import { StackImport } from './stack-import'
 import { StackLoading } from './stack-loading'
 import { StatusText, toneOf } from './status'
@@ -103,6 +104,7 @@ export function StackList({ onOpen, onDraft, onPull, role }: { onOpen: (id: stri
   const [outcomes, setOutcomes] = useState<Outcome[]>([])
   const [confirm, setConfirm] = useState<Confirm | null>(null)
   const [creating, setCreating] = useState(false)
+  const [publications, setPublications] = useState(false)
   const [importing, setImporting] = useState(false)
   // Git settings and profiles live in Settings; an old GitHub App callback still lands here.
   const openSettings = (section: 'git' | 'profiles') => { window.location.hash = formatRoute(route('settings', section)) }
@@ -190,6 +192,7 @@ export function StackList({ onOpen, onDraft, onPull, role }: { onOpen: (id: stri
         </Text>
       </div>
       <Group gap="xs">
+        <Button variant="default" size="xs" onClick={() => setPublications(true)}>Published services</Button>
         <Button variant="default" size="xs" disabled={!configured || loading} onClick={() => setImporting(true)}>Import existing</Button>
         <Button size="xs" leftSection={<IconPlus size={14} />} disabled={!configured || loading} onClick={() => setCreating(true)}>New stack</Button>
         <Menu position="bottom-end" withinPortal>
@@ -247,6 +250,7 @@ export function StackList({ onOpen, onDraft, onPull, role }: { onOpen: (id: stri
 
     <BulkConfirm confirm={confirm} hosts={hosts} onCancel={() => setConfirm(null)} onConfirm={(ids) => { const action = confirm?.action; setConfirm(null); if (action) void run(action, ids) }} />
     <Modal opened={creating} onClose={() => setCreating(false)} title="New Compose stack" size="lg" centered>{creating && <NewStack approved={listing?.targets?.filter((target) => !all.some((stack) => stack.id === target.id)) ?? []} onOpen={onOpen} />}</Modal>
+    <Modal opened={publications} onClose={() => setPublications(false)} title="Published services" size="xl">{publications && <PublishedServices />}</Modal>
     <Modal opened={importing} onClose={() => {}} withCloseButton={false} closeOnEscape={false} closeOnClickOutside={false} title="Import existing stack" size="xl" centered>{importing && <StackImport onClose={() => { setImporting(false); setRefresh((value) => value + 1) }} onImported={(id) => { setImporting(false); setRefresh((value) => value + 1); onOpen(id) }} />}</Modal>
     {loading && listing && <Loader size="xs" className="vg-corner-loader" aria-label="Refreshing" />}
   </div>

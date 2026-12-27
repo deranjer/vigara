@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/deranjer/vigara/apps/api/internal/audit"
+	"github.com/deranjer/vigara/apps/api/internal/db"
 	"github.com/deranjer/vigara/internal/protocol"
 	"github.com/deranjer/vigara/internal/stack"
 	"github.com/deranjer/vigara/internal/stackgit"
@@ -133,6 +134,25 @@ func (a *API) remove(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Publication writes and deletion share repoLock. Commit visibility before
+	// the Git push: even an unconfirmed push may have deleted the stack.
+	// Retries skip existing orphans and never republish them automatically.
+	e = pgx.BeginFunc(ctx, a.Pool, func(tx pgx.Tx) error {
+		orphaned, err := db.New(tx).OrphanServices(ctx, id)
+		if err != nil || orphaned == 0 {
+			return err
+		}
+		return audit.RecordTx(ctx, tx, audit.Event{
+			ActorID: u.ID, ActorName: u.Username, Action: "service.orphan",
+			TargetKind: "stack", TargetID: id, Outcome: audit.OutcomeSuccess,
+			Detail: map[string]any{"count": orphaned},
+		})
+	})
+	if e != nil {
+		a.record(ctx, u, id, "delete", audit.OutcomeFailure, map[string]any{"stage": "publications"})
+		http.Error(w, "Could not confirm that services are private. Git deletion was skipped. Check device cleanup and retry.", 503)
+		return
+	}
 	saved, e := repo.Remove(ctx, id, u.Username)
 	if e != nil {
 		a.record(ctx, u, id, "delete", audit.OutcomeFailure, map[string]any{"stage": "git"})
@@ -141,28 +161,25 @@ func (a *API) remove(w http.ResponseWriter, r *http.Request) {
 	}
 	if saved.State != "saved" {
 		a.record(ctx, u, id, "delete", audit.OutcomeFailure, map[string]any{"stage": "git", "state": saved.State})
-		http.Error(w, "Git has not confirmed the deletion. Device cleanup may already have run. Reopen Delete to review the current state and retry.", 502)
+		http.Error(w, "Git has not confirmed the deletion. Services remain private. Device cleanup may already have run. Reopen Delete to review the current state and retry.", 502)
 		return
 	}
-	tx, e := a.Pool.Begin(ctx)
-	if e != nil {
-		fail(w, e)
-		return
-	}
-	defer tx.Rollback(ctx)
-	for _, statement := range []string{
-		"DELETE FROM stack_deployment_previews WHERE stack_id=$1",
-		"DELETE FROM stack_drafts WHERE stack_id=$1",
-		"DELETE FROM stack_deployments WHERE stack_id=$1",
-		"DELETE FROM stack_bindings WHERE stack_id=$1",
-	} {
-		if _, e = tx.Exec(ctx, statement, id); e != nil {
-			fail(w, e)
-			return
+	e = pgx.BeginFunc(ctx, a.Pool, func(tx pgx.Tx) error {
+		for _, statement := range []string{
+			"DELETE FROM stack_deployment_previews WHERE stack_id=$1",
+			"DELETE FROM stack_drafts WHERE stack_id=$1",
+			"DELETE FROM stack_deployments WHERE stack_id=$1",
+			"DELETE FROM stack_bindings WHERE stack_id=$1",
+		} {
+			if _, err := tx.Exec(ctx, statement, id); err != nil {
+				return err
+			}
 		}
-	}
-	if e = tx.Commit(ctx); e != nil {
-		fail(w, e)
+		return nil
+	})
+	if e != nil {
+		a.record(ctx, u, id, "delete", audit.OutcomeFailure, map[string]any{"stage": "database"})
+		http.Error(w, "Git deletion succeeded and services are private. Retry deletion with device cleanup skipped to finish removing the database records.", 502)
 		return
 	}
 	a.record(ctx, u, id, "delete", audit.OutcomeSuccess, map[string]any{

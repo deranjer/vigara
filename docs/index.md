@@ -12,6 +12,7 @@ Vigara is a self-hosted tool for monitoring devices, managing Docker Compose sta
 ## Operate Vigara
 
 - [Git-backed stacks](./git-backed-stacks.md) explains how to connect Git, save changes, deploy, and delete stacks. Use [Compose import](./compose-adoption.md) to bring an existing project under management.
+- [Published services](./published-services.md) covers publishing launch links and sharing observed status with Hamara.
 - [Device inventory](./inventory.md) and the [metric explorer](./web-metric-explorer.md) show what enrolled devices report. Set up [alerts](./alerts.md) and [notification channels](./notification-channels.md) to act on those signals.
 - [Managed device backups](./managed-backups.md) covers selecting paths and schedules and browsing snapshots. The [recovery runbook](./recovery.md) covers restoring Vigara and its data.
 

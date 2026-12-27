@@ -15,6 +15,7 @@ import { setServiceImage } from './stack-image-utils'
 import { StackList } from './stack-list'
 import { isReverseProxy, stackActionBlocker, stackActionTargets, stackRuntimeBadge, type StackAction, type StackHost, type StackSummary } from './stack-list-utils'
 import { StackLoading } from './stack-loading'
+import { PublishedServices } from './published-services'
 import { useStackRuntime } from './stack-runtime'
 import { ActivityTimeline, DeployFailureHelp, DraftBar, FileList, ReviewSheet, ServicesRail, type PlanView } from './stack-workspace'
 import { changedPaths, deploymentTitle, draftSummary, firstReviewStep, requiredHostPaths, stackFileView, type Deployment, type FileVersion, type Revision, type ReviewStep } from './stack-workspace-utils'
@@ -374,7 +375,7 @@ function StackEditor({ id, projectName, onBack, role, onNavigate, pullOnOpen, dr
       : null}
 
     <Tabs value={activeTab} onChange={(value) => { if (value === 'activity') openActivity(); else setTab(value) }} mt="xs" keepMounted={false} className="vg-page-tabs">
-      <Tabs.List><Tabs.Tab value="files">Files</Tabs.Tab>{hasDraft && <Tabs.Tab value="changes">Draft changes</Tabs.Tab>}<Tabs.Tab value="environment" rightSection={<IconLock size={12} aria-hidden="true" />}>Environment</Tabs.Tab><Tabs.Tab value="activity">Activity</Tabs.Tab><Tabs.Tab value="settings">Settings</Tabs.Tab></Tabs.List>
+      <Tabs.List><Tabs.Tab value="files">Files</Tabs.Tab>{hasDraft && <Tabs.Tab value="changes">Draft changes</Tabs.Tab>}<Tabs.Tab value="environment" rightSection={<IconLock size={12} aria-hidden="true" />}>Environment</Tabs.Tab><Tabs.Tab value="activity">Activity</Tabs.Tab><Tabs.Tab value="published">Published services</Tabs.Tab><Tabs.Tab value="settings">Settings</Tabs.Tab></Tabs.List>
       {hasDraft && <Tabs.Panel value="changes" pt="md">
         <DraftChanges id={id} saved={detail.snapshot} files={files} deployment={deployment} />
       </Tabs.Panel>}
@@ -417,6 +418,7 @@ function StackEditor({ id, projectName, onBack, role, onNavigate, pullOnOpen, dr
           onRestore={(commit) => void action(async () => { const value = await request<Detail>(`${base(id)}?commit=${commit}`); setFiles(value.snapshot.files); setPlan(null); setFileVersion('draft'); setTab('files'); setNotice(`Loaded revision ${short(commit)} into your draft. Commit it before deploying.`) })}
           onReconcile={(job) => void action(async () => { const value = await request<{ message: string }>(`${base(id)}/deployments/${job}/reconcile`, 'POST', {}); setNotice(value.message) })} />
       </Tabs.Panel>
+      <Tabs.Panel value="published" pt="md"><PublishedServices stackId={id} /></Tabs.Panel>
       <Tabs.Panel value="settings" pt="md"><Stack gap="md">
         <Panel title="Stack"><dl className="vg-kv">
           <div><dt>Stack ID</dt><dd className="vg-mono">{id}</dd></div>
@@ -450,7 +452,7 @@ function StackEditor({ id, projectName, onBack, role, onNavigate, pullOnOpen, dr
         {deleteCleanup.recoveryKept && <Alert color="yellow">Vigara could not fully remove the recovery files. Check the stack’s project directory on the device.</Alert>}
         <Button onClick={() => { setDeleting(false); onBack() }}>Done</Button>
       </> : <>
-      <Text>Deletes <Code>{id}</Code> from {detail.branch} in Git and removes its drafts and deployment history from Vigara. Earlier Git revisions remain in repository history.</Text>
+      <Text>Deletes <Code>{id}</Code> from {detail.branch} in Git and removes its drafts and deployment history from Vigara. Published services become private and can be rebound from the Stacks page. Earlier Git revisions remain in repository history.</Text>
       {!!deleteDevice && <>
         <Checkbox label="Forget the stack and leave all device resources in place" checked={skipDevice} disabled={busy} onChange={(event) => { setSkipDevice(event.currentTarget.checked); setDeleteVolumes(false) }} />
         {skipDevice ? <Alert color="yellow">The project’s containers can continue running on {deviceName}.</Alert> : <>
