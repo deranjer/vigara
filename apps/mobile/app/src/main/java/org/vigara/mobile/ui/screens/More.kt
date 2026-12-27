@@ -81,6 +81,7 @@ fun MoreScreen(user: User, onNavigate: (String) -> Unit) {
             SectionTitle("Integrations", Modifier.padding(horizontal = 16.dp))
             MoreRow("Claude and ChatGPT (MCP)", "Connection URL and connected applications") { onNavigate("mcp") }
             if (user.isAdmin) MoreRow("Git settings", "Repository for stack storage") { onNavigate("git-settings") }
+            if (user.isAdmin) MoreRow("Stack profiles", "Placements, assignments and device bindings") { onNavigate("profiles") }
             SectionTitle("Account", Modifier.padding(horizontal = 16.dp))
             MoreRow(user.displayName.ifBlank { user.username }, "${user.username} · ${user.role} — password and sign out") { onNavigate("account") }
             if (user.isAdmin) MoreRow("Administration", "Users and scheduled tasks") { onNavigate("admin") }

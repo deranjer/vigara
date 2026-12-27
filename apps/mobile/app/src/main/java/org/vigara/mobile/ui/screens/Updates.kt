@@ -52,9 +52,11 @@ fun ImageUpdatesScreen(api: VigaraApi, user: User, onOpenContainer: (String, Str
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var filter by remember { mutableStateOf<String?>(null) }
+    var schedule by remember { mutableStateOf(false) }
     AppScaffold(
         "Image updates", onBack = onBack, snackbar = snackbar,
         actions = {
+            if (user.isAdmin) TextButton({ schedule = !schedule }) { Text(if (schedule) "List" else "Schedule") }
             if (user.canOperate) TextButton({
                 scope.launch {
                     try { api.postUnit("/api/image-updates/check", buildJsonObject { }); snackbar.showSnackbar("Image checks queued. Results refresh here shortly.") }
@@ -65,12 +67,13 @@ fun ImageUpdatesScreen(api: VigaraApi, user: User, onOpenContainer: (String, Str
         },
     ) { padding ->
         Column(Modifier.padding(padding)) {
+            if (schedule) { UpdatePolicies(api); return@Column }
             val items = overview.data?.items.orEmpty()
             val statuses = items.map { it.result.status }.groupingBy { it }.eachCount()
             if (statuses.isNotEmpty()) ChipRow(statuses.entries.sortedBy { it.key }.map { it.key to "${it.key} ${it.value}" }, filter, { filter = it }, "All")
             LoadedContent(overview) { data ->
                 val shown = data.items.filter { filter == null || it.result.status == filter }
-                    .sortedWith(compareBy<UpdateItem> { it.result.status != "update-available" && it.result.status != "update_available" }.thenBy { it.result.name })
+                    .sortedWith(compareBy<UpdateItem> { it.result.status != "available" }.thenBy { it.result.name })
                 if (shown.isEmpty() && data.hosts.isEmpty()) EmptyState("No image checks yet. Run \"Check all\" to start.")
                 else LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
                     items(shown, key = { "${it.agentId}/${it.containerId}" }) { item ->
@@ -82,6 +85,7 @@ fun ImageUpdatesScreen(api: VigaraApi, user: User, onOpenContainer: (String, Str
                             trailingDetail = org.vigara.mobile.ui.common.relativeTime(item.checkedAt),
                             onClick = { onOpenContainer(item.agentId, item.containerId) },
                         )
+                        if (user.isAdmin) UpdateActions(api, item, data.hosts.none { it.agentId == item.agentId && it.message.isNotEmpty() }, overview::refresh)
                     }
                     if (data.hosts.isNotEmpty()) {
                         item { Column(Modifier.padding(horizontal = 12.dp)) { SectionTitle("Hosts") } }
