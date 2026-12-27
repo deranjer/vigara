@@ -59,6 +59,7 @@ private val uuidPattern = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4
 
 // ---- Backups ----
 @Serializable data class BackupPolicy(
+    val agentId: String = "", val schedule: BackupSchedule = BackupSchedule(), val nextRunAt: String = "",
     val id: String = "", val deviceId: String = "", val name: String = "", val profileId: String = "",
     val destination: String = "", val includedPaths: List<String> = emptyList(), val enabled: Boolean = true,
 )

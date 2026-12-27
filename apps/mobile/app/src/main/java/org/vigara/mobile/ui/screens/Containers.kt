@@ -281,6 +281,7 @@ private fun ContainerOverview(
             if (d.mounts.isNotEmpty()) {
                 SectionTitle("Mounts")
                 d.mounts.forEach { KeyValue(d.mounts.indexOf(it).let { _ -> it.type }, "${it.name.ifBlank { it.source }} → ${it.destination}${if (it.readWrite) "" else " (ro)"}", mono = true) }
+                if (user.isAdmin && host?.canExec(user) == true) d.mounts.forEach { BrowseStorage(api, hostId, ref, it.destination) }
             }
             SectionTitle("Environment")
             Row(verticalAlignment = Alignment.CenterVertically) {

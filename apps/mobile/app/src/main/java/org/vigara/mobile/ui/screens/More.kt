@@ -72,6 +72,8 @@ fun MoreScreen(user: User, onNavigate: (String) -> Unit) {
             MoreRow("Image updates", "Newer images for running containers") { onNavigate("updates") }
             if (user.isAdmin) MoreRow("Add device", "Create an agent installer") { onNavigate("add-device") }
             SectionTitle("Docker", Modifier.padding(horizontal = 16.dp))
+            if (user.isAdmin) MoreRow("Docker hosts", "Test connections and manage registry credentials") { onNavigate("docker-tools") }
+            MoreRow("Backups", "Policies, run history and uncovered volumes") { onNavigate("backups") }
             MoreRow("Images", "Pull, inspect and prune images") { onNavigate("resources/image") }
             MoreRow("Networks", "Docker networks per host") { onNavigate("resources/network") }
             MoreRow("Volumes", "Docker volumes per host") { onNavigate("resources/volume") }

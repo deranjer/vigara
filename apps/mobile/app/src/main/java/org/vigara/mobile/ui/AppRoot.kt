@@ -194,6 +194,8 @@ private fun MainShell(api: VigaraApi, user: User, onUserChanged: (User) -> Unit,
             composable("stack-import") {
                 StackImportScreen(api, onBack = { nav.popBackStack() }, onImported = { id -> nav.popBackStack(); nav.navigate("stack/${Uri.encode(id)}") })
             }
+            composable("docker-tools") { org.vigara.mobile.ui.screens.DockerTools(api) { nav.popBackStack() } }
+            composable("backups") { org.vigara.mobile.ui.screens.FleetBackups(api, user) { nav.popBackStack() } }
             composable("profiles") { org.vigara.mobile.ui.screens.ProfilesScreen(api) { nav.popBackStack() } }
             composable("git-settings") {
                 GitSettingsScreen(api, user, onBack = { nav.popBackStack() }, onWeb = { title, target -> web = title to target; nav.navigate("web") })
