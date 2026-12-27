@@ -64,11 +64,13 @@ private val dockerFeatures = mapOf(
  * new computer), then follows the enrollment until the device checks in.
  */
 @Composable
-fun AddDeviceScreen(api: VigaraApi, user: User, onBack: () -> Unit) {
+fun AddDeviceScreen(api: VigaraApi, user: User, onBack: () -> Unit, reinstall: org.vigara.mobile.data.Device? = null) {
+    var preserveShell by remember { mutableStateOf(reinstall != null) }
+    var files by remember { mutableStateOf(if (reinstall == null) "disabled" else "preserve") }
     val availability = rememberLoad(pollMs = 8_000) { api.get<DownloadAvailability>("/api/agent-downloads/availability") }
     var serverUrl by remember { mutableStateOf<String?>(null) }
     var target by remember { mutableStateOf<String?>(null) }
-    var name by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf(reinstall?.name.orEmpty()) }
     var shell by remember { mutableStateOf(false) }
     var docker by remember { mutableStateOf(false) }
     var level by remember { mutableStateOf("read") }
@@ -86,7 +88,7 @@ fun AddDeviceScreen(api: VigaraApi, user: User, onBack: () -> Unit) {
     LaunchedEffect(av) {
         if (av != null) {
             if (serverUrl == null || av.serverUrls.none { it.url == serverUrl }) serverUrl = av.serverUrl.ifEmpty { av.serverUrls.firstOrNull()?.url }
-            if (target == null || target !in av.targets) target = av.targets.firstOrNull()
+            if (target == null || target !in av.targets) target = reinstall?.let { "${it.platform}-${it.architecture}" } ?: av.targets.firstOrNull()
         }
     }
     LaunchedEffect(session, status) {
@@ -101,20 +103,35 @@ fun AddDeviceScreen(api: VigaraApi, user: User, onBack: () -> Unit) {
     val chosen = av?.serverUrls?.firstOrNull { it.url == serverUrl }
     val ownerValid = stackOwner.isBlank() || Regex("^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,63})?$").matches(stackOwner.trim())
 
-    AppScaffold("Add device", onBack = onBack, snackbar = snackbar) { padding ->
+    var backup by remember(target) { mutableStateOf<kotlinx.serialization.json.JsonObject?>(null) }
+    var setup by remember { mutableStateOf(false) }
+    if (setup) BackupEditDialog(api, "", org.vigara.mobile.data.ManagedConfig(
+        schedule = org.vigara.mobile.data.BackupSchedule(weekdayNames, "02:00", java.util.TimeZone.getDefault().id)
+    ), false, prepare = { backup = it }) { setup = false }
+    val localFiles = linux && level in listOf("exec", "deploy") && (dockerHost.isBlank() || dockerHost.startsWith("unix://"))
+    AppScaffold(if (reinstall == null) "Add device" else "Reinstall agent", onBack = onBack, snackbar = snackbar) { padding ->
         LoadedContent(availability) { a ->
             Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!user.isAdmin) { InfoBanner("Only administrators can enroll devices."); return@Column }
                 message?.let { InfoBanner(it) }
                 if (a.serverUrls.isEmpty()) InfoBanner("No server URL is configured. Set VIGARA_PUBLIC_URL to the HTTPS address agents can reach (or allow insecure HTTP on a trusted network) and restart the server.")
+                a.releaseSync?.let { sync ->
+                    Text("Agent bundles · " + sync.str("state") + " " + sync.str("tag"))
+                    if (sync.str("error").isNotEmpty()) InfoBanner(sync.str("error"))
+                }
                 if (a.targets.isEmpty()) InfoBanner("Agent bundles are not ready yet. The server is downloading and verifying agent releases; this list refreshes automatically.")
                 Text("Server address the agent will connect to", style = MaterialTheme.typography.labelMedium)
                 a.serverUrls.forEach { o -> FilterChip(serverUrl == o.url, { serverUrl = o.url }, enabled = session.isEmpty(), label = { Text(if (o.secure) o.url else "${o.url} (HTTP)") }) }
                 if (chosen != null && !chosen.secure) InfoBanner("This connection is not encrypted. The agent's credential and telemetry can be read by anyone on the network path. Use only on a trusted private network or VPN.")
                 Text("Operating system", style = MaterialTheme.typography.labelMedium)
-                targetLabels.forEach { (t, l) -> FilterChip(target == t, { target = t }, enabled = t in a.targets && session.isEmpty(), label = { Text(l) }) }
-                OutlinedTextField(name, { name = it }, label = { Text("Device name (unique)") }, singleLine = true, enabled = session.isEmpty(), modifier = Modifier.fillMaxWidth())
-                Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(shell, { shell = it }, enabled = session.isEmpty()); Text("Allow a device shell (runs as the agent account)", style = MaterialTheme.typography.bodySmall) }
+                targetLabels.forEach { (t, l) -> FilterChip(target == t, { target = t }, enabled = reinstall == null && t in a.targets && session.isEmpty(), label = { Text(l) }) }
+                OutlinedTextField(name, { name = it }, readOnly = reinstall != null, label = { Text("Device name (unique)") }, singleLine = true, enabled = session.isEmpty(), modifier = Modifier.fillMaxWidth())
+                if (session.isEmpty() && reinstall == null && a.managedBackupsAvailable && target in a.backupTargets) {
+                    if (backup == null) TextButton({ setup = true }) { Text("Configure managed backups") }
+                    else TextButton({ backup = null }) { Text("Remove backup configuration") }
+                }
+                if (reinstall != null) org.vigara.mobile.ui.common.Toggle("Keep shell settings", preserveShell) { preserveShell = it }
+                if (!preserveShell) Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(shell, { shell = it }, enabled = session.isEmpty()); Text("Allow a device shell (runs as the agent account)", style = MaterialTheme.typography.bodySmall) }
                 Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(docker, { docker = it }, enabled = session.isEmpty()); Text("Enable Docker access", style = MaterialTheme.typography.bodySmall) }
                 if (docker) {
                     dockerLevels.forEach { (v, l) -> FilterChip(level == v, { level = v }, enabled = session.isEmpty() && (v != "deploy" || linux), label = { Text(l) }) }
@@ -123,23 +140,31 @@ fun AddDeviceScreen(api: VigaraApi, user: User, onBack: () -> Unit) {
                         OutlinedTextField(composeRoot, { composeRoot = it }, label = { Text("Managed Compose directory") }, placeholder = { Text("/var/lib/vigara-agent/compose-stacks") }, singleLine = true, enabled = session.isEmpty(), modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(stackOwner, { stackOwner = it }, label = { Text("Stack folder owner (user[:group])") }, singleLine = true, isError = !ownerValid, enabled = session.isEmpty(), modifier = Modifier.fillMaxWidth())
                     }
-                    InfoBanner("Docker socket access can control the host, even when Vigara is set to view-only. Linux stack deployment runs the agent as root with write access to the Compose directory. Mounted-file access and managed backups can be enabled by reinstalling from the web UI.")
+                    if (localFiles) {
+                        Text("Mounted file access")
+                        (listOf("disabled", "read", "write") + if (reinstall != null) listOf("preserve") else emptyList()).forEach { option ->
+                            FilterChip(files == option, { files = option }, label = { Text(option) })
+                        }
+                    }
+                    InfoBanner("Docker socket access can control the host, even when Vigara is set to view-only. Linux stack deployment runs the agent as root with write access to the Compose directory.")
                 }
                 if (session.isEmpty()) {
                     Button(enabled = chosen != null && target != null && name.isNotBlank() && ownerValid && target in a.targets, onClick = {
                         message = null
                         val body = buildJsonObject {
-                            if (shell) put("shell", true) else put("shell", false)
+                            if (!preserveShell) put("shell", shell)
+                            reinstall?.let { put("deviceId", it.id) }
+                            backup?.let { put("backup", it) }
                             put("target", target.orEmpty()); put("serverUrl", serverUrl.orEmpty()); put("name", name.trim())
                             if (docker) {
                                 put("docker", buildJsonObject {
                                     put("mode", level)
                                     put("host", dockerHost.trim().ifEmpty { if (linux) "unix:///var/run/docker.sock" else "http://127.0.0.1:2375" })
                                     if (level == "deploy") { put("managedRoot", composeRoot.trim()); if (stackOwner.isNotBlank()) put("stackOwner", stackOwner.trim()) }
-                                    put("files", "disabled")
+                                    if (files != "preserve") put("files", if (localFiles) files else "disabled")
                                 })
                             }
-                            put("features", JsonArray((if (docker) dockerFeatures[level].orEmpty() else emptyList()).map { JsonPrimitive(it) }))
+                            put("features", JsonArray(((if (docker) dockerFeatures[level].orEmpty() else emptyList()) + if (backup != null) listOf("restic.backup") else emptyList()).map { JsonPrimitive(it) }))
                         }
                         download("POST", "/api/agent-downloads", "vigara-agent-$target.zip", body) { response ->
                             val id = response.header("X-Vigara-Session-ID") ?: response.header("X-Vigira-Session-ID").orEmpty()

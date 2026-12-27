@@ -71,6 +71,7 @@ fun MoreScreen(user: User, onNavigate: (String) -> Unit) {
             MoreRow("Devices", "Every device, its health and metrics") { onNavigate("devices") }
             MoreRow("Image updates", "Newer images for running containers") { onNavigate("updates") }
             if (user.isAdmin) MoreRow("Add device", "Create an agent installer") { onNavigate("add-device") }
+            if (user.isAdmin) MoreRow("Add monitor", "Network TCP or Synology SNMP") { onNavigate("monitor") }
             SectionTitle("Docker", Modifier.padding(horizontal = 16.dp))
             if (user.isAdmin) MoreRow("Docker hosts", "Test connections and manage registry credentials") { onNavigate("docker-tools") }
             MoreRow("Backups", "Policies, run history and uncovered volumes") { onNavigate("backups") }
@@ -179,8 +180,13 @@ fun AdminScreen(api: VigaraApi, user: User, onBack: () -> Unit) {
     AppScaffold("Administration", onBack = onBack, snackbar = snackbar) { padding ->
         Column(Modifier.padding(padding)) {
             if (!user.isAdmin) { EmptyState("Administrator access required."); return@Column }
-            PrimaryTabRow(tab) { listOf("Scheduled tasks", "Users").forEachIndexed { i, t -> Tab(tab == i, { tab = i }, text = { Text(t) }) } }
-            if (tab == 0) TasksTab(api, snackbar) else UsersTab(api, user, snackbar)
+            PrimaryTabRow(tab) { listOf("Tasks", "Users", "Audit", "MCP").forEachIndexed { i, t -> Tab(tab == i, { tab = i }, text = { Text(t) }) } }
+            when (tab) {
+                0 -> TasksTab(api, snackbar)
+                1 -> UsersTab(api, user, snackbar)
+                2 -> AuditLog(api)
+                3 -> McpInstructions(api)
+            }
         }
     }
 }
@@ -197,12 +203,13 @@ private fun TasksTab(api: VigaraApi, snackbar: SnackbarHostState) {
                         Text(task.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                         Switch(task.enabled, { enabled ->
                             scope.launch {
-                                try { api.patchUnit("/api/admin/scheduled-tasks/${task.id}", buildJsonObject { put("enabled", enabled); put("settings", JsonObject(emptyMap())) }) }
+                                try { api.patchUnit("/api/admin/scheduled-tasks/${task.id}", buildJsonObject { put("enabled", enabled); put("settings", task.settings) }) }
                                 catch (e: ApiException) { snackbar.showSnackbar(e.message ?: "Could not update the task.") }
                                 tasks.refresh()
                             }
                         }, enabled = task.available)
                     }
+                    if (task.id == "agent-bundles") Retention(api, task, tasks::refresh)
                     Text(task.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     KeyValue("Status", task.status)
                     KeyValue("Last run", formatTime(task.lastFinishedAt ?: task.lastStartedAt, "never"))

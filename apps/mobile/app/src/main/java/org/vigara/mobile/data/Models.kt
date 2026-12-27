@@ -22,6 +22,7 @@ import kotlinx.serialization.Serializable
     val errors: List<CollectionError> = emptyList(),
 )
 @Serializable data class Device(
+    val source: String = "", val target: String = "", val port: Int = 0, val snmpVersion: String = "", val telemetryDelivery: kotlinx.serialization.json.JsonObject? = null,
     val id: String = "", val name: String = "", val status: String = "unsupported", val agentId: String? = null,
     val platform: String = "", val architecture: String = "", val agentVersion: String = "",
     val capabilities: List<String> = emptyList(), val lastSeenAt: String? = null, val latest: Snapshot? = null,
@@ -157,6 +158,7 @@ data class FleetRow(val host: HostEntry, val container: ContainerInfo)
 // ---- Admin ----
 @Serializable data class ManagedUser(val id: String = "", val username: String = "", val displayName: String = "", val role: String = "viewer", val createdAt: String = "")
 @Serializable data class ScheduledTask(
+    val settings: kotlinx.serialization.json.JsonObject = kotlinx.serialization.json.JsonObject(emptyMap()),
     val id: String = "", val name: String = "", val description: String = "", val available: Boolean = true, val enabled: Boolean = false,
     val intervalSeconds: Long = 0, val runOnStartup: Boolean = false, val status: String = "", val lastStartedAt: String? = null,
     val lastFinishedAt: String? = null, val nextRunAt: String? = null, val lastError: String = "",
@@ -208,6 +210,8 @@ data class FleetRow(val host: HostEntry, val container: ContainerInfo)
 // ---- Enrollment and MCP ----
 @Serializable data class ServerOption(val url: String = "", val secure: Boolean = true)
 @Serializable data class DownloadAvailability(
+    val releaseSync: kotlinx.serialization.json.JsonObject? = null,
+    val backupTargets: List<String> = emptyList(),
     val serverUrl: String = "", val serverUrls: List<ServerOption> = emptyList(), val allowInsecureHttp: Boolean = false,
     val targets: List<String> = emptyList(), val managedBackupsAvailable: Boolean = false,
 )

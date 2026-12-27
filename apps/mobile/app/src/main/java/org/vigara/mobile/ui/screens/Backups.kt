@@ -126,7 +126,7 @@ fun DeviceBackups(api: VigaraApi, user: User, device: Device) {
 }
 
 @Composable
-internal fun BackupEditDialog(api: VigaraApi, base: String, initial: ManagedConfig, existing: Boolean, onDone: (Boolean) -> Unit) {
+internal fun BackupEditDialog(api: VigaraApi, base: String, initial: ManagedConfig, existing: Boolean, prepare: ((kotlinx.serialization.json.JsonObject) -> Unit)? = null, onDone: (Boolean) -> Unit) {
     var paths by remember { mutableStateOf(initial.sourcePaths.joinToString("\n")) }
     var repository by remember { mutableStateOf(initial.repository) }
     var serverRepository by remember { mutableStateOf(initial.serverRepository) }
@@ -185,7 +185,7 @@ internal fun BackupEditDialog(api: VigaraApi, base: String, initial: ManagedConf
                             })
                             put("enabled", enabled); put("expectedRevision", initial.expectedRevision)
                         }
-                        api.put<ManagedView>("$base/managed", body)
+                        if (prepare != null) prepare(body) else api.put<ManagedView>("$base/managed", body)
                         onDone(true)
                     } catch (e: ApiException) { error = e.message }
                     busy = false

@@ -202,6 +202,7 @@ private fun MainShell(api: VigaraApi, user: User, onUserChanged: (User) -> Unit,
             }
             composable("web") { web?.let { (title, target) -> WebScreen(api, title, target, onBack = { nav.popBackStack() }) } }
             composable("alert-rules") { AlertRulesScreen(api, user, onBack = { nav.popBackStack() }) }
+            composable("monitor") { org.vigara.mobile.ui.screens.NewMonitor(api) { nav.popBackStack() } }
             composable("add-device") { AddDeviceScreen(api, user, onBack = { nav.popBackStack() }) }
             composable("mcp") {
                 McpScreen(api, user, onBack = { nav.popBackStack() }, onManage = { web = "Connected applications" to WebTarget.ServerPath("/oauth/connections"); nav.navigate("web") })
