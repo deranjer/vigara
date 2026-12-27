@@ -87,7 +87,7 @@ fun DeviceDetailScreen(api: VigaraApi, user: User, id: String, onBack: () -> Uni
     }
     var tab by remember { mutableStateOf(0) }
     val shellOk = user.canOperate && device.data?.let { it.agentId != null && it.platform in setOf("linux", "windows") && "host.exec" in it.capabilities } == true
-    val titles = listOf("Overview", "Trends", "Alerts", "Backups", "Schedule") + if (shellOk) listOf("Shell") else emptyList()
+    val titles = listOf("Overview", "Trends", "Alerts", "Backups", "Schedule", "Diagnostics") + if (shellOk) listOf("Shell") else emptyList()
     AppScaffold(device.data?.name ?: "Device", onBack = onBack) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             PrimaryScrollableTabRow(tab, edgePadding = 8.dp) {
@@ -100,6 +100,7 @@ fun DeviceDetailScreen(api: VigaraApi, user: User, id: String, onBack: () -> Uni
                     2 -> DeviceAlerts(api, d)
                     3 -> DeviceBackups(api, user, d)
                     4 -> DeviceSchedule(api, d, user)
+                    5 -> DeviceTools(api, user, d, device::refresh, onBack)
                     else -> TerminalPanel(
                         api, "/api/containers/${android.net.Uri.encode(d.agentId.orEmpty())}/shell", d.name, null,
                         "This opens a shell on the device itself, running as the agent service account (often root or LocalSystem).",
