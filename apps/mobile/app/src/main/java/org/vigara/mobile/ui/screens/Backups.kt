@@ -68,7 +68,7 @@ import org.vigara.mobile.ui.common.formatTime
 import org.vigara.mobile.ui.common.rememberDownloader
 import org.vigara.mobile.ui.common.rememberLoad
 
-private val weekdayNames = listOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
+internal val weekdayNames = listOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
 private val setupErrors = mapOf(
     "source_unavailable" to "A selected folder cannot be read by the agent.",
     "repository_unavailable" to "The repository cannot be opened or initialized. Check storage access and the repository password.",
@@ -126,7 +126,7 @@ fun DeviceBackups(api: VigaraApi, user: User, device: Device) {
 }
 
 @Composable
-private fun BackupEditDialog(api: VigaraApi, base: String, initial: ManagedConfig, existing: Boolean, onDone: (Boolean) -> Unit) {
+internal fun BackupEditDialog(api: VigaraApi, base: String, initial: ManagedConfig, existing: Boolean, onDone: (Boolean) -> Unit) {
     var paths by remember { mutableStateOf(initial.sourcePaths.joinToString("\n")) }
     var repository by remember { mutableStateOf(initial.repository) }
     var serverRepository by remember { mutableStateOf(initial.serverRepository) }

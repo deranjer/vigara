@@ -120,6 +120,7 @@ fun ResourcesScreen(api: VigaraApi, user: User, kind: String, onBack: () -> Unit
                             Text(row.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             row.meta.forEach { (k, v) -> KeyValue(k, v) }
                             KeyValue("Used by", row.usedBy.joinToString(", ").ifEmpty { "Nothing" })
+                            if (kind == "volume" && user.isAdmin && host?.canExec(user) == true) BrowseStorage(api, host.agentId, row.ref)
                             if (mayManage && !row.protectedRow) TextButton({ removing = row; force = false }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
                         }
                     }
