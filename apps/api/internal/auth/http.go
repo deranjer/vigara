@@ -28,7 +28,8 @@ type FirstUserInput struct {
 }
 
 type LoginInput struct {
-	Body struct {
+	Device string `header:"X-Vigara-Device" maxLength:"80"`
+	Body   struct {
 		Username string `json:"username" minLength:"3" maxLength:"64"`
 		Password string `json:"password" minLength:"1" maxLength:"1024"`
 	}
@@ -39,7 +40,8 @@ type LogoutInput struct {
 }
 
 type UserOutput struct {
-	Body struct {
+	Renewal string `header:"X-Vigara-Renewal"`
+	Body    struct {
 		User User `json:"user"`
 	}
 	SetCookie http.Cookie `header:"Set-Cookie"`
@@ -58,6 +60,7 @@ func RegisterAPI(api huma.API, service *Service, secureCookie bool, recorders ..
 		recorder = recorders[0]
 	}
 	registerPasswordChange(api, service, secureCookie, recorder)
+	registerDevices(api, service, secureCookie)
 	huma.Register(api, huma.Operation{
 		OperationID: "getSetupStatus", Method: http.MethodGet, Path: "/api/setup/status",
 		Summary: "Check whether initial setup is required", Tags: []string{"Setup"},
@@ -86,6 +89,9 @@ func RegisterAPI(api huma.API, service *Service, secureCookie bool, recorders ..
 		OperationID: "login", Method: http.MethodPost, Path: "/api/auth/login",
 		Summary: "Log in with a local account", Tags: []string{"Authentication"},
 	}, func(ctx context.Context, input *LoginInput) (*UserOutput, error) {
+		if input.Device != "" && !secureCookie {
+			return nil, huma.Error400BadRequest("Enable secure session cookies for extended sign-in")
+		}
 		session, err := service.Login(ctx, input.Body.Username, input.Body.Password)
 		if err != nil {
 			if errors.Is(err, ErrInvalidCredentials) {
@@ -93,9 +99,16 @@ func RegisterAPI(api huma.API, service *Service, secureCookie bool, recorders ..
 			}
 			return nil, huma.Error500InternalServerError("Could not create login session")
 		}
+		if input.Device != "" {
+			out, err := service.rememberDevice(ctx, session, input.Device)
+			if err != nil {
+				_ = service.Logout(ctx, session.Token)
+				return nil, huma.Error500InternalServerError("Could not remember device")
+			}
+			return out, nil
+		}
 		return userOutput(session, secureCookie), nil
 	})
-
 	huma.Register(api, huma.Operation{
 		OperationID: "logout", Method: http.MethodPost, Path: "/api/auth/logout",
 		Summary: "Log out the current local account", Tags: []string{"Authentication"},

@@ -145,3 +145,55 @@ func TestSetupAndSessionLifecycle(t *testing.T) {
 		t.Fatalf("revoked session was accepted: %v", err)
 	}
 }
+
+func TestDeviceRotation(t *testing.T) {
+	s, pool := testAuthServiceWithMigrations(t, "000001_initial_schema.up.sql", "000024_device_sessions.up.sql")
+	ctx := context.Background()
+	const pass = "correct horse battery staple"
+	first, err := s.CreateFirstUser(ctx, "operator", "Tester", pass, pass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial, err := s.rememberDevice(ctx, first, "Android")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, "UPDATE user_sessions SET expires_at=now()"); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.queries.DeleteExpiredSessions(ctx); err != nil {
+		t.Fatal(err)
+	}
+	next, err := s.rotateDevice(ctx, initial.Renewal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.Renewal == initial.Renewal || next.SetCookie.Value == first.Token {
+		t.Fatal("credentials did not rotate")
+	}
+	if _, err = s.Authenticate(ctx, next.SetCookie.Value); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.rotateDevice(ctx, initial.Renewal); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatal("replay accepted", err)
+	}
+	if _, err = s.Authenticate(ctx, next.SetCookie.Value); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatal("family not revoked", err)
+	}
+	for _, condition := range []string{"last_used=now()-interval '91 days'", "valid_until=now()"} {
+		login, err := s.Login(ctx, "operator", pass)
+		if err != nil {
+			t.Fatal(err)
+		}
+		device, err := s.rememberDevice(ctx, login, "phone")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = pool.Exec(ctx, "UPDATE device_sessions SET "+condition); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.rotateDevice(ctx, device.Renewal); !errors.Is(err, ErrInvalidCredentials) {
+			t.Fatal("expired session renewed", err)
+		}
+	}
+}

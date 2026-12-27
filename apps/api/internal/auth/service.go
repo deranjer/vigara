@@ -229,11 +229,11 @@ func (s *Service) Logout(ctx context.Context, token string) error {
 // the origin of password-change requests before they reach the API handler.
 func (s *Service) SessionMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/auth/me" && r.URL.Path != "/api/auth/password" {
+		if r.URL.Path != "/api/auth/devices" && r.URL.Path != "/api/auth/refresh" && r.URL.Path != "/api/auth/me" && r.URL.Path != "/api/auth/password" {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if r.URL.Path == "/api/auth/password" && !SameOrigin(r) {
+		if r.Method != http.MethodGet && !SameOrigin(r) {
 			http.Error(w, "request origin rejected", http.StatusForbidden)
 			return
 		}

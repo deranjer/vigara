@@ -86,7 +86,13 @@ fun AppRoot(api: VigaraApi) {
     var startupError by remember { mutableStateOf<String?>(null) }
     val unauthorized by api.unauthorized.collectAsState()
 
-    LaunchedEffect(Unit) {
+    var attempt by remember { mutableStateOf(0) }
+    androidx.lifecycle.compose.LifecycleStartEffect(api) {
+        api.foreground = true
+        onStopOrDispose { api.foreground = false }
+    }
+    LaunchedEffect(attempt) {
+        api.foreground = true
         if (api.hasServer) {
             try {
                 user = api.get<UserEnvelope>("/api/auth/me").user
@@ -101,6 +107,14 @@ fun AppRoot(api: VigaraApi) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         when {
             checking -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            startupError != null -> androidx.compose.foundation.layout.Column(
+                Modifier.fillMaxSize(), verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(startupError.orEmpty())
+                androidx.compose.material3.Button({ startupError = null; checking = true; attempt++ }) { Text("Retry") }
+                androidx.compose.material3.TextButton({ startupError = null }) { Text("Change server or sign in") }
+            }
             user == null -> LoginScreen(api, startupError) { signedIn -> startupError = null; user = signedIn }
             else -> MainShell(api, user!!, onUserChanged = { user = it }, onSignedOut = { user = null })
         }

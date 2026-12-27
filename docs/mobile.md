@@ -17,16 +17,18 @@ changes are needed.
 | Terminals | Container exec and device shell over the server's WebSocket |
 | Docker resources | Images, networks, volumes per host; remove, prune with dry-run preview, pull image |
 | Image updates | Update overview and "Check all" |
-| Alerts | Incident list; push notifications on this phone through UnifiedPush (see below) |
+| Alerts | Incident list, acknowledgement, muting, notes, rule creation and disabling, push notifications on this phone through UnifiedPush (see below) |
 | Account / admin | Change password, sign out; admins manage users and roles and scheduled tasks |
 
-Roles and Docker tiers match the web UI: buttons that change things are enabled only for operators/admins on hosts with
+For global roles, Docker actions require an operator or admin account on hosts with
 manage (or deploy for stacks) access.
 
 Also included: interactive terminals (container exec and device shell), stack file editing with draft/save/discard,
 encrypted environment reveal and replace, stack creation and import, Git repository settings (including GitHub App
 setup in an in-app browser), managed backup setup, snapshot browsing and download, alert rule creation, device
 enrollment (saves the one-use installer zip), and MCP connection details and connected-application management.
+
+See the [mobile parity and login plan](https://github.com/deranjer/vigara/blob/main/apps/mobile/PLAN.md) for the feature comparison and proposed milestones.
 
 Limits compared with the web UI:
 
@@ -36,14 +38,15 @@ Limits compared with the web UI:
   validates on save.
 - Backup folders are typed one per line instead of browsed on the device.
 - Enrollment omits managed-backup, mounted-file and reinstall options; use the web UI for those.
+- Restricted accounts lack the web Shared Resources view and grant editor.
 - Stack profiles/placements and reinstalling an existing device's agent remain web-only.
 
 ## Connecting
 
 Enter the server address on the sign-in screen. HTTPS is strongly recommended; plain HTTP works for trusted LANs and the
 app warns when it is used. If the server sets `VIGARA_COOKIE_SECURE=true` it only works over HTTPS. Certificates that
-chain to a system or user-installed CA are accepted. The session cookie is stored in app-private preferences, excluded
-from Android backup and device transfer, and cleared on sign-out or when the server address changes.
+chain to a system or user-installed CA are accepted. The session cookie is encrypted with an Android Keystore key in app-private preferences, excluded
+from Android backup and device transfer, and cleared on sign-out or when the server address changes. Ordinary sessions last 30 days. On HTTPS servers with `VIGARA_COOKIE_SECURE=true`, select **Stay signed in on this device** for automatic renewal during app use. Sign in again after 90 days of inactivity or one year. Revoke a phone in Account → Remembered devices. The server rotates the renewal credential and 12-hour cookie together. A lost renewal response can require a fresh login. Use Show or Hide to check a password as you type. Passwords are masked again when the app goes into the background.
 
 ## Notifications
 
