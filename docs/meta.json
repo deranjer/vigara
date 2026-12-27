@@ -10,6 +10,7 @@
     "mcp",
     "---Run containers and stacks---",
     "git-backed-stacks",
+    "published-services",
     "compose-adoption",
     "compose-preflight",
     "stack-profiles",

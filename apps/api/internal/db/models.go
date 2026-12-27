@@ -30,6 +30,33 @@ type Device struct {
 	LastSeenAt  pgtype.Timestamptz `json:"last_seen_at"`
 }
 
+type PublishedService struct {
+	ID             pgtype.UUID        `json:"id"`
+	StackID        string             `json:"stack_id"`
+	ComposeService string             `json:"compose_service"`
+	Name           string             `json:"name"`
+	Url            string             `json:"url"`
+	Icon           string             `json:"icon"`
+	Description    string             `json:"description"`
+	Categories     []string           `json:"categories"`
+	WidgetType     string             `json:"widget_type"`
+	Source         string             `json:"source"`
+	Published      bool               `json:"published"`
+	Orphaned       bool               `json:"orphaned"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ServiceCredential struct {
+	ID             pgtype.UUID        `json:"id"`
+	Audience       string             `json:"audience"`
+	TokenHash      []byte             `json:"token_hash"`
+	Scope          string             `json:"scope"`
+	ShowVigaraLink bool               `json:"show_vigara_link"`
+	ExpiresAt      pgtype.Timestamptz `json:"expires_at"`
+	RevokedAt      pgtype.Timestamptz `json:"revoked_at"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
 type User struct {
 	ID           pgtype.UUID        `json:"id"`
 	Username     string             `json:"username"`

@@ -169,6 +169,18 @@ func statusFor(err error) int {
 	return http.StatusBadGateway
 }
 
+// ReadInventory fetches a whole host before browser role filtering. Consumers
+// must check Truncated before interpreting absence.
+func ReadInventory(ctx context.Context, hub interface {
+	Call(context.Context, string, string, any, any) error
+}, agentID string) (protocol.DockerListResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, hostTimeout)
+	defer cancel()
+	var result protocol.DockerListResult
+	err := hub.Call(ctx, agentID, protocol.MethodDockerList, nil, &result)
+	return result, err
+}
+
 func (a *api) fleet(w http.ResponseWriter, r *http.Request) {
 	user, ok := a.Authz.Authorize(w, r, auth.PermContainersRead)
 	if !ok {
@@ -224,10 +236,7 @@ func (a *api) fleet(w http.ResponseWriter, r *http.Request) {
 		group.Add(1)
 		go func() {
 			defer group.Done()
-			ctx, cancel := context.WithTimeout(r.Context(), hostTimeout)
-			defer cancel()
-			var result protocol.DockerListResult
-			err := a.Hub.Call(ctx, id, protocol.MethodDockerList, nil, &result)
+			result, err := ReadInventory(r.Context(), a.Hub, id)
 			if err != nil {
 				host.State, host.Message = describe(err)
 			} else {

@@ -224,6 +224,18 @@ func (c *Client) List(ctx context.Context) (protocol.DockerListResult, error) {
 		}
 		info := protocol.DockerContainerInfo{ID: item.ID, Name: name, Image: item.Image, State: item.State, Status: item.Status, Created: item.Created,
 			Project: item.Labels["com.docker.compose.project"], Service: item.Labels["com.docker.compose.service"]}
+		info.OneOff = strings.EqualFold(item.Labels["com.docker.compose.oneoff"], "true")
+		// Docker's list API includes health in Status, not State.Health.
+		if info.State == "running" {
+			switch {
+			case strings.HasSuffix(item.Status, "(healthy)"):
+				info.Health = "healthy"
+			case strings.HasSuffix(item.Status, "(unhealthy)"):
+				info.Health = "unhealthy"
+			case strings.HasSuffix(item.Status, "(health: starting)"):
+				info.Health = "starting"
+			}
+		}
 		if info.State == "running" && info.Project != "" {
 			info.CaddySites = caddySites(name, item.Labels)
 		}

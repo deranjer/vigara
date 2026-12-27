@@ -358,3 +358,22 @@ func TestSendFailuresStopTheStreams(t *testing.T) {
 		t.Fatalf("Stats error = %v after %d sends", err, calls)
 	}
 }
+
+func TestListServiceObservations(t *testing.T) {
+	client, e := newEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`[
+ {"Id":"a","State":"running","Status":"Up 5 minutes (healthy)","Labels":{"com.docker.compose.oneoff":"True"}},
+ {"Id":"b","State":"running","Status":"Up 2 minutes (unhealthy)"},
+ {"Id":"c","State":"running","Status":"Up 5 seconds (health: starting)"},
+ {"Id":"d","State":"running","Status":"Up 5 minutes"}]`))
+	})
+	list, err := client.List(t.Context())
+	if err != nil || len(e.requests) != 1 || len(list.Containers) != 4 {
+		t.Fatalf("list %v %v", list, err)
+	}
+	for i, want := range []string{"healthy", "unhealthy", "starting", ""} {
+		if row := list.Containers[i]; row.Health != want || row.OneOff != (i == 0) {
+			t.Fatalf("unexpected row %+v", row)
+		}
+	}
+}

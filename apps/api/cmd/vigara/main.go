@@ -306,6 +306,7 @@ func main() {
 	router.Handle("/api/agent-downloads/*", agentMux)
 	router.Handle("/api/devices/*", agentMux)
 	router.Handle("/api/inventory/*", inventoryMux)
+	stackAPI.RegisterServices(router, api)
 	auth.RegisterAPI(api, authService, cfg.SecureSessionCookie, auditRecorder)
 	staticFS, err := fs.Sub(webassets.FS, "web")
 	if err != nil {

@@ -1,0 +1,21 @@
+{
+  "complete": true,
+  "services": [
+    {
+      "id": "04ea70ee-9357-48ed-83a5-4be4a7360f89",
+      "name": "Plex",
+      "url": "https://plex.example.com",
+      "icon": "plex",
+      "description": "Movies and TV",
+      "categories": ["Media"],
+      "widgetType": "plex",
+      "vigaraPath": "#/stacks/plex",
+      "status": {
+        "state": "stopped",
+        "health": "unknown",
+        "reason": "all_exited",
+        "observedAt": "2026-12-27T03:42:21Z"
+      }
+    }
+  ]
+}

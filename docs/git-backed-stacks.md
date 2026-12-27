@@ -6,6 +6,8 @@ Open **Stacks** as an administrator to edit and deploy Git-backed Compose projec
 
 ## Web management
 
+Use [Published services](./published-services.md) to share launch links and container status with Hamara.
+
 The **Stacks** page provides **Cards** and **Table** views on larger screens, search across stack/project/device/status, a device filter, sorting, and 20 stacks per page. Container counts come from the live Docker inventory and are matched by agent plus Compose project; offline or failed inventory is shown as unavailable, and truncated results are labeled as a lower bound. Deployment status reflects the latest recorded Vigara attempt, not an assertion about outside changes.
 
 **Git settings** displays the repository URL, branch and authentication method and can test or save them. Settings are stored in PostgreSQL and override the environment defaults without restarting the app. Choose native **GitHub App** authentication for GitHub, or **Server credentials** for service-account SSH keys and Git credential helpers. The connection test reads the selected branch; branch write access is checked on stack Save. The browser does not accept embedded passwords/tokens or arbitrary local filesystem repositories; the existing environment-configured local test repository can be retained. Finish/discard stored drafts and resolve active or uncertain deployments before switching repository or branch. Switching sources does not migrate stacks or detach their device bindings.
