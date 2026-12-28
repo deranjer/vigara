@@ -40,6 +40,7 @@ type ManagedView struct {
 	Configured      bool          `json:"configured"`
 	Initialized     bool          `json:"initialized"`
 	Available       bool          `json:"available"`
+	BackupAllowed   bool          `json:"backupAllowed"`
 	AgentID         string        `json:"agentId,omitempty"`
 	Revision        int64         `json:"revision"`
 	AppliedRevision int64         `json:"appliedRevision"`
@@ -278,14 +279,17 @@ func (m *Manager) agent(ctx context.Context, device string) (string, error) {
 
 func (m *Manager) getManaged(w http.ResponseWriter, r *http.Request) {
 	v := ManagedView{Available: m.Available()}
-	id, err := m.agent(r.Context(), r.PathValue("deviceID"))
+	// Prefer the same eligible identity as saveManaged, falling back to the
+	// active agent so the UI can explain a missing enrollment permission.
+	err := m.pool.QueryRow(r.Context(), `SELECT id::text, 'restic.backup'=ANY(allowed_capabilities) AS allowed
+		FROM agent_identities WHERE device_id=$1 AND revoked_at IS NULL
+		ORDER BY allowed DESC, created_at DESC LIMIT 1`, r.PathValue("deviceID")).Scan(&v.AgentID, &v.BackupAllowed)
 	if err != nil {
 		http.Error(w, "active agent not found", 404)
 		return
 	}
-	v.AgentID = id
 	var sealed []byte
-	err = m.pool.QueryRow(r.Context(), `SELECT config,revision,applied_revision,error_code,reported_at,initialized FROM managed_backup_profiles WHERE agent_id=$1`, id).Scan(&sealed, &v.Revision, &v.AppliedRevision, &v.ErrorCode, &v.ReportedAt, &v.Initialized)
+	err = m.pool.QueryRow(r.Context(), `SELECT config,revision,applied_revision,error_code,reported_at,initialized FROM managed_backup_profiles WHERE agent_id=$1`, v.AgentID).Scan(&sealed, &v.Revision, &v.AppliedRevision, &v.ErrorCode, &v.ReportedAt, &v.Initialized)
 	if errors.Is(err, pgx.ErrNoRows) {
 		write(w, v)
 		return

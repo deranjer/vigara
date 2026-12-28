@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -234,6 +235,18 @@ func (h *Handler) createAgentDownload(w http.ResponseWriter, r *http.Request) {
 	h.writeAgentDownload(w, r, req)
 }
 
+// Reinstall preserves stored permissions unless the administrator opts in.
+// The resulting scope only takes effect when the installer enrolls.
+func reinstallBackupFeatures(existing []string, enable, available bool) ([]string, error) {
+	if !enable || slices.Contains(existing, "restic.backup") {
+		return existing, nil
+	}
+	if !available {
+		return nil, errors.New("managed backups require a backup master key")
+	}
+	return append(existing, "restic.backup"), nil
+}
+
 func (h *Handler) writeAgentDownload(w http.ResponseWriter, r *http.Request, req agentDownloadRequest) {
 	req.Name = strings.TrimSpace(req.Name)
 	if err := req.Docker.validate(req.Target); err != nil {
@@ -311,6 +324,11 @@ func (h *Handler) writeAgentDownload(w http.ResponseWriter, r *http.Request, req
 			return
 		}
 		req.Name = deviceName
+		req.Features, err = reinstallBackupFeatures(req.Features, seen["restic.backup"], h.managedBackups.Available())
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusServiceUnavailable)
+			return
+		}
 		replacementID = &id
 		// Only the newest pending reinstall may rotate this identity's credentials.
 		_, err = tx.Exec(r.Context(), "UPDATE agent_download_sessions SET status='canceled' WHERE id IN (SELECT id FROM agent_enrollment_tokens WHERE replacement_agent_id=$1 AND used_at IS NULL) AND status='waiting'", id)
@@ -347,12 +365,7 @@ func (h *Handler) writeAgentDownload(w http.ResponseWriter, r *http.Request, req
 		req.Features = features
 	}
 	var bundledRestic []byte
-	managedEnabled := false
-	for _, feature := range req.Features {
-		if feature == "restic.backup" {
-			managedEnabled = true
-		}
-	}
+	managedEnabled := slices.Contains(req.Features, "restic.backup")
 	if managedEnabled {
 		bundledRestic, err = h.verifiedRestic(req.Target)
 		if err == nil {

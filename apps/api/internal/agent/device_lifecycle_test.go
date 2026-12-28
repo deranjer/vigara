@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"io"
@@ -12,20 +13,46 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/deranjer/vigara/apps/api/internal/auth"
+	"github.com/deranjer/vigara/apps/api/internal/backups"
 	"github.com/deranjer/vigara/apps/api/internal/inventory"
 	"github.com/deranjer/vigara/internal/protocol"
 )
 
-func TestReinstallBundleKeepsIdentityAndRotatesOnlyOnUse(t *testing.T) {
-	t.Run("preserve settings", func(t *testing.T) { testReinstallBundle(t, false) })
-	t.Run("configure Docker", func(t *testing.T) { testReinstallBundle(t, true) })
+func TestReinstallBackupFeatures(t *testing.T) {
+	original := []string{"docker.manage", "host.exec"}
+	withBackup := []string{"docker.manage", "host.exec", "restic.backup"}
+	for _, tc := range []struct {
+		existing          []string
+		enable, available bool
+		want              []string
+	}{
+		{original, false, true, original},
+		{original, true, true, withBackup},
+		{withBackup, false, false, withBackup},
+		{withBackup, true, true, withBackup},
+	} {
+		got, err := reinstallBackupFeatures(tc.existing, tc.enable, tc.available)
+		if err != nil || !slices.Equal(got, tc.want) {
+			t.Fatalf("reinstall %+v: got %v, %v", tc, got, err)
+		}
+	}
+	if _, err := reinstallBackupFeatures(original, true, false); err == nil {
+		t.Fatal("granted new backup permission without a master key")
+	}
 }
 
-func testReinstallBundle(t *testing.T, configureDocker bool) {
+func TestReinstallBundleKeepsIdentityAndRotatesOnlyOnUse(t *testing.T) {
+	t.Run("preserve settings", func(t *testing.T) { testReinstallBundle(t, false, false) })
+	t.Run("configure Docker", func(t *testing.T) { testReinstallBundle(t, true, false) })
+	t.Run("enable backups", func(t *testing.T) { testReinstallBundle(t, false, true) })
+}
+
+func testReinstallBundle(t *testing.T, configureDocker, enableBackups bool) {
 	pool, sessions := agentTestService(t)
 	ctx := context.Background()
 	admin, err := sessions.CreateFirstUser(ctx, "reinstall-admin", "Admin", "correct horse battery staple", "correct horse battery staple")
@@ -70,6 +97,16 @@ func testReinstallBundle(t *testing.T, configureDocker bool) {
 		t.Fatal(err)
 	}
 	handler := NewHandler(pool, sessions)
+	if enableBackups {
+		if _, err = pool.Exec(ctx, "UPDATE agent_identities SET allowed_capabilities='{}', capabilities='[]' WHERE id=$1", identity.agentID); err != nil {
+			t.Fatal(err)
+		}
+		manager, err := backups.NewManager(pool, base64.StdEncoding.EncodeToString(make([]byte, 32)), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		handler.ConfigureManagedBackups(manager)
+	}
 	handler.ConfigureDownloads("https://vigara.example", dir)
 	mux := http.NewServeMux()
 	handler.Register(mux)
@@ -88,6 +125,9 @@ func testReinstallBundle(t *testing.T, configureDocker bool) {
 		t.Fatalf("duplicate=%d %s", duplicate.Code, duplicate.Body.String())
 	}
 	request := `{"deviceId":"` + deviceID + `","name":"ignored label","target":"linux-amd64","features":[]}`
+	if enableBackups {
+		request = strings.Replace(request, "[]", `["restic.backup"]`, 1)
+	}
 	if configureDocker {
 		request = strings.TrimSuffix(request, "}") + `,"docker":{"mode":"manage","host":"unix:///var/run/docker.sock"}}`
 	}
@@ -113,14 +153,15 @@ func testReinstallBundle(t *testing.T, configureDocker bool) {
 					t.Fatal(e)
 				}
 				var b struct {
-					Token     string
-					Reinstall bool
-					AgentID   string
+					ManagedBackups bool
+					Token          string
+					Reinstall      bool
+					AgentID        string
 				}
 				if e = json.Unmarshal(raw, &b); e != nil {
 					t.Fatal(e)
 				}
-				if !b.Reinstall || b.AgentID != identity.agentID {
+				if !b.Reinstall || !b.ManagedBackups || b.AgentID != identity.agentID {
 					t.Fatalf("incorrect recovery binding: %+v", b)
 				}
 				return b.Token
@@ -147,6 +188,9 @@ func testReinstallBundle(t *testing.T, configureDocker bool) {
 		t.Fatal(err)
 	}
 	for _, feature := range allowedBefore {
+		if enableBackups && feature == "restic.backup" {
+			t.Fatal("download granted backup permission before installation")
+		}
 		if feature == "docker.manage" {
 			t.Fatal("download changed the Docker permission ceiling before installation")
 		}

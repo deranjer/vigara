@@ -99,13 +99,14 @@ updated. The `managed` profile ID is reserved and cannot be modified through the
 legacy policy API. Existing local profiles with that ID must be renamed before
 opting into management.
 
-For an existing backup-authorized device, download and install a fresh bundle
-using **Device info → Reinstall agent** to install Restic and enable management,
-then configure its managed profile in Backups. When migrating an existing local
+For an existing device, open **Settings → Reinstall agent → Access** and select
+**Enable backup permission**. Download and run the installer on that device.
+Permission takes effect when the agent enrolls again, keeping its identity and
+history. Leaving the box unchecked preserves existing backup permission.
+On Linux, the backup-enabled service runs as root. Once the agent reconnects,
+configure its managed profile in **Backups**. When migrating an existing local
 profile, pause its old policy before enabling the managed schedule to avoid
-duplicate backup runs. Reinstallation preserves the
-existing capability ceiling; devices without backup authorization still require
-enrollment with backup permission.
+duplicate backup runs.
 
 ## Browse and download
 

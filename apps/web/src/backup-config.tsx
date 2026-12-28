@@ -29,7 +29,12 @@ export function BackupFields({ value, onChange, existing = false, disabled = fal
   </Stack>
 }
 
-export type ManagedView = { configured: boolean; initialized: boolean; available: boolean; revision: number; appliedRevision: number; errorCode?: string; reportedAt?: string; config?: BackupConfig }
+export type ManagedView = { configured: boolean; initialized: boolean; available: boolean; backupAllowed: boolean; revision: number; appliedRevision: number; errorCode?: string; reportedAt?: string; config?: BackupConfig }
+export function backupSetupIssue(view: Pick<ManagedView, 'available' | 'backupAllowed'>) {
+  if (!view.backupAllowed) return 'This agent lacks backup permission. Open the device’s Settings → Reinstall agent → Access, select “Enable backup permission”, then download and run the installer on the device.'
+  if (!view.available) return 'The server needs a backup master key before managed backups can be configured.'
+  return null
+}
 async function json<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, { credentials: 'same-origin', ...init })
   if (!response.ok) throw new Error((await response.text()).trim().slice(0, 300) || 'Backup request failed.')
@@ -64,16 +69,17 @@ export function DeviceBackups({ deviceId }: { deviceId: string }) {
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not save backups.') }
     finally { setBusy(false) }
   }
+  const issue = view && backupSetupIssue(view)
   const ready = !!view?.configured && view.revision === view.appliedRevision && !view.errorCode
   return <Card withBorder radius="md" padding="lg" mb="lg"><Stack>
     <Group justify="space-between"><Title order={3}>Backup setup</Title>{view?.configured && <Badge color={ready ? 'green' : view.errorCode ? 'red' : 'blue'}>{ready ? 'Ready' : view.errorCode ? 'Needs attention' : 'Changes pending'}</Badge>}</Group>
     {error && <Alert color="red">{error}</Alert>}
-    {view && !view.available && <Alert color="yellow">The server needs a backup master key before managed backups can be configured.</Alert>}
+    {issue && <Alert color="yellow">{issue}</Alert>}
     {view?.config ? <><Text size="sm">{view.config.sourcePaths.join(', ')} → {view.config.repository}</Text>
       <Text size="sm" c="dimmed">{view.config.enabled ? `${view.config.schedule.weekdays.join(', ')} at ${view.config.schedule.time} (${view.config.schedule.timezone})` : 'Scheduled backups paused'} · Desired revision {view.revision}, applied {view.appliedRevision}</Text>
       {view.errorCode && <Alert color="red">{setupErrors[view.errorCode] ?? 'The agent could not apply the backup configuration.'}</Alert>}
       {!ready && !view.errorCode && <Text size="sm">Waiting for the device to apply these settings. An existing installation may need a fresh backup-enabled agent bundle.</Text>}</> : <Text size="sm" c="dimmed">Choose folders and a schedule. The backup-enabled agent configures restic automatically.</Text>}
-    <Group><Button disabled={!view?.available} onClick={() => { setError(''); setDraft(view?.config ? { ...view.config, expectedRevision: view.revision } : newBackupConfig()) }}>{view?.configured ? 'Edit backup settings' : 'Set up backups'}</Button>
+    <Group><Button disabled={!view || !!issue} onClick={() => { setError(''); setDraft(view?.config ? { ...view.config, expectedRevision: view.revision } : newBackupConfig()) }}>{view?.configured ? 'Edit backup settings' : 'Set up backups'}</Button>
       {view?.config?.serverRepository && <Button variant="light" component="a" href={formatRoute(route('backups', deviceId, 'latest'))}>Browse snapshots</Button>}
       {view?.configured && <Button component="a" variant="default" href={`${base}/managed/recovery`}>Export recovery information</Button>}</Group>
     <Modal opened={!!draft} onClose={() => { if (!busy) setDraft(null) }} title="Backup settings" size="lg">
