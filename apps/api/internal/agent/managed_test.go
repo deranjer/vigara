@@ -239,6 +239,26 @@ func TestManagedBackupSetupCanBeCorrectedBeforeReadiness(t *testing.T) {
 		mux.ServeHTTP(w, req)
 		return w
 	}
+	for _, allowed := range []bool{false, true} {
+		features := []string{}
+		if allowed {
+			features = append(features, "restic.backup")
+		}
+		if _, err := pool.Exec(ctx, "UPDATE agent_identities SET allowed_capabilities=$1 WHERE id=$2", features, agent.agentID); err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest("GET", "/api/backups/devices/"+device+"/managed", nil)
+		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: admin.Token})
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		var view backups.ManagedView
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &view) != nil || view.Configured || !view.Available || view.BackupAllowed != allowed {
+			t.Fatalf("before setup, allowed=%t: %d %s", allowed, w.Code, w.Body.String())
+		}
+		if !allowed && save().Code != http.StatusConflict {
+			t.Fatal("save must still enforce enrollment permission")
+		}
+	}
 	if w := save(); w.Code != 200 {
 		t.Fatalf("create: %d %s", w.Code, w.Body.String())
 	}

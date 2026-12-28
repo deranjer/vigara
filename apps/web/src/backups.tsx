@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Button, Checkbox, Drawer, Group, Loader, Select, Stack, Table, Text, Title, UnstyledButton } from '@mantine/core'
 import { IconPlus } from '@tabler/icons-react'
-import { BackupFields, newBackupConfig, setupErrors, type BackupConfig, type ManagedView } from './backup-config'
+import { BackupFields, backupSetupIssue, newBackupConfig, setupErrors, type BackupConfig, type ManagedView } from './backup-config'
 import { isAbsoluteBackupPath } from './backup-path-utils'
 import { lastRun, pathCovers, policyLabel, runDuration, runState, runStrip, scheduleText, uncoveredVolumes, untilTime, type BackupPolicy, type BackupRun, type UncoveredVolume, type VolumeInfo } from './backup-utils'
 import { formatBytes } from './container-utils'
@@ -206,20 +206,23 @@ function PolicySheet({ opened, initial, devices, policies, volumes, onClose, onS
   const addRef = useRef(initial.add)
   useEffect(() => { if (opened) { addRef.current = initial.add; setDeviceId(initial.deviceId ?? null); setError('') } }, [opened, initial])
   useEffect(() => {
-    setView(null); setDraft(null)
+    setView(null); setDraft(null); setError(''); setPending(false)
     if (!opened || !deviceId) return
     let active = true
     void read<ManagedView>(`${deviceBase(deviceId)}/managed`).then((v) => {
       if (!active) return
+      setView(v)
+      if (backupSetupIssue(v)) return
       const base = v.config ? { ...v.config, expectedRevision: v.revision } : newBackupConfig()
       const add = (addRef.current ?? []).filter((p) => !base.sourcePaths.some((s) => pathCovers(s, p)))
-      setView(v); setDraft({ ...base, sourcePaths: [...base.sourcePaths, ...add] })
+      setDraft({ ...base, sourcePaths: [...base.sourcePaths, ...add] })
     }).catch((e: unknown) => { if (active) setError(e instanceof Error ? e.message : 'Backup settings could not be loaded.') })
     return () => { active = false }
   }, [opened, deviceId])
   const device = devices.find((d) => d.id === deviceId)
   const deviceVolumes = volumes.find((h) => h.agentId === device?.agentId)?.volumes.filter((v) => !v.anonymous && v.mountpoint) ?? []
   const editing = !!view?.configured
+  const issue = view && backupSetupIssue(view)
   const used = new Set(policies.filter((p) => p.profileId === 'managed').map((p) => p.deviceId))
   const toggle = (path: string, on: boolean) => draft && setDraft({ ...draft, sourcePaths: on ? [...draft.sourcePaths, path] : draft.sourcePaths.filter((p) => p !== path) })
   const save = async () => {
@@ -236,8 +239,8 @@ function PolicySheet({ opened, initial, devices, policies, volumes, onClose, onS
       {error && <Alert color="red">{error}</Alert>}
       <Select label="Device" placeholder="Choose a device" disabled={!!initial.deviceId || busy} value={deviceId} onChange={setDeviceId} allowDeselect={false}
         data={devices.filter((d) => d.agentId).map((d) => ({ value: d.id, label: used.has(d.id) && d.id !== initial.deviceId ? `${d.name} (has a policy; opens it)` : d.name }))} />
-      {deviceId && !draft && !error && <Group><Loader size="xs" /><Text size="sm" c="dimmed">Loading…</Text></Group>}
-      {view && !view.available && <Alert color="yellow">The server needs a backup master key before backups can be set up.</Alert>}
+      {deviceId && !view && !error && <Group><Loader size="xs" /><Text size="sm" c="dimmed">Loading…</Text></Group>}
+      {issue && <Alert color="yellow">{issue}</Alert>}
       {draft && <>
         {deviceVolumes.length > 0 && <Stack gap={6}>
           <Text size="sm" fw={500}>Docker volumes</Text>

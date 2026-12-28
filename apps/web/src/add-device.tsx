@@ -84,8 +84,8 @@ export function AddDevice({ opened, onClose, userId, device }: Props) {
     else if (!availability.targets.includes(target)) bundleBlockers.push(device ? 'A reinstall bundle is unavailable for this device’s operating system and architecture.' : 'Choose an operating system and architecture with an available bundle.')
   }
   if (!name.trim()) bundleBlockers.push('Enter a device name.')
-  if (backupFeature) {
-    if (availabilityLoaded && target && !backupAvailable) bundleBlockers.push('Choose a platform that supports managed backups or turn off managed backups.')
+  if (backupFeature && availabilityLoaded && target && !backupAvailable) bundleBlockers.push('Managed backups are unavailable. Clear the backup selection to continue.')
+  if (backupFeature && !device) {
     if (pathsPending) bundleBlockers.push(backup.sourcePaths.length ? 'Click Add path or clear the unfinished backup folder.' : 'Click Add path to add your first backup folder.')
     else if (!backup.sourcePaths.length) bundleBlockers.push('Add at least one folder to back up.')
     if (!isAbsoluteBackupPath(backup.repository)) bundleBlockers.push('Enter a full repository path on the device.')
@@ -166,7 +166,7 @@ export function AddDevice({ opened, onClose, userId, device }: Props) {
     setBusy(true); setError('')
     try {
       const dockerChoice = dockerEnrollment(dockerEnabled, dockerCeiling, target, dockerHost, composeRoot, stackOwner, mountFilesAvailable ? dockerFiles ?? 'disabled' : 'disabled')
-      const response = await fetch('/api/agent-downloads', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ shell: shellAccess === 'preserve' ? undefined : shellAccess === 'enabled', deviceId: device?.id, target, serverUrl, name, backup: backupFeature ? { ...backup, sourcePaths: backup.sourcePaths.map((p) => p.trim()).filter(Boolean) } : undefined, docker: dockerChoice.docker, features: [...(backupFeature ? ['restic.backup'] : []), ...dockerChoice.features] }) })
+      const response = await fetch('/api/agent-downloads', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ shell: shellAccess === 'preserve' ? undefined : shellAccess === 'enabled', deviceId: device?.id, target, serverUrl, name, backup: backupFeature && !device ? { ...backup, sourcePaths: backup.sourcePaths.map((p) => p.trim()).filter(Boolean) } : undefined, docker: dockerChoice.docker, features: [...(backupFeature ? ['restic.backup'] : []), ...dockerChoice.features] }) })
       if (!response.ok) throw new Error((await response.text()).slice(0, 300) || 'Could not prepare the bundle.')
       const sessionId = response.headers.get('X-Vigara-Session-ID') ?? response.headers.get('X-Vigira-Session-ID') ?? ''
       const blob = await response.blob()
@@ -226,6 +226,11 @@ export function AddDevice({ opened, onClose, userId, device }: Props) {
   const fileOptions = [...(device ? [{ value: 'preserve', label: 'Keep existing mounted file access' }] : []), { value: 'disabled', label: 'No mounted file access' }, { value: 'read', label: 'Browse Docker volumes and bind mounts' }, { value: 'write', label: 'Browse and edit Docker volumes and bind mounts' }]
   const effectiveDockerFiles = mountFilesAvailable ? dockerFiles : 'disabled'
   const accessFields = <Stack>
+    {device && <>
+      <Checkbox label="Enable backup permission" disabled={!backupAvailable && !backupFeature} checked={backupFeature} onChange={(event) => update({ backupFeature: event.currentTarget.checked })}
+        description="Installs restic and lets Vigara manage backups. On Linux the service runs as root. Leave unchecked to keep the current permission." />
+      {availabilityLoaded && !backupAvailable && <Text size="sm" c="dimmed">{availability.managedBackupsAvailable ? 'A backup-enabled bundle is unavailable for this platform.' : 'Managed backups require a backup master key on the server.'}</Text>}
+    </>}
     <Select label="Host terminal access" value={shellAccess} onChange={(value) => update({ shellAccess: value })} allowDeselect={false} description="Opens a Linux shell or Windows PowerShell directly on the device as the agent service account. Container terminals are configured separately." data={shellOptions} />
     <Checkbox label={device ? 'Change Docker access on reinstall' : 'Connect Vigara to Docker on this device'} checked={dockerEnabled} onChange={(event) => update({ dockerEnabled: event.currentTarget.checked })} description={device ? 'Leave unchecked to keep the device’s existing Docker settings.' : 'Choose whether Vigara can monitor Docker, manage resources, open container terminals, or deploy stacks.'} />
     {dockerEnabled && <>
@@ -253,8 +258,8 @@ export function AddDevice({ opened, onClose, userId, device }: Props) {
     ['Host terminal', shellOptions.find((item) => item.value === shellAccess)?.label],
     ['Docker', dockerEnabled ? dockerLevels.find((item) => item.value === dockerCeiling)?.label : device ? 'Keep existing Docker settings' : 'Off'],
     ...(dockerEnabled ? [['Docker endpoint', dockerHost.trim() || effectiveDockerHost], ['Mounted files', fileOptions.find((item) => item.value === effectiveDockerFiles)?.label]] : []),
-    ...(device ? [] : [['Managed backups', backupFeature ? backup.enabled ? 'Enabled and scheduled' : 'Enabled, schedule paused' : 'Off']]),
-    ...(backupFeature ? [
+    ...(device ? [['Backup permission', backupFeature ? 'Enable on reinstall' : 'Keep existing permission']] : [['Managed backups', backupFeature ? backup.enabled ? 'Enabled and scheduled' : 'Enabled, schedule paused' : 'Off']]),
+    ...(backupFeature && !device ? [
       ['Backup folders', backup.sourcePaths.join(', ') || 'Add a folder'],
       ['Device repository', backup.repository || 'Enter a repository path'],
       ...(backup.serverRepository ? [['Server repository', backup.serverRepository]] : []),
