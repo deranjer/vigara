@@ -107,20 +107,26 @@ func TestGenerateEnvironmentEndToEnd(t *testing.T) {
 	if w := call("POST", "/api/stacks", map[string]string{"id": "gen", "name": "gen", "agentId": agent, "projectName": "gen"}); w.Code != 201 {
 		t.Fatal(w.Code, w.Body)
 	}
-	var raw []byte
-	if err = pool.QueryRow(ctx, "SELECT files FROM stack_drafts WHERE stack_id='gen'").Scan(&raw); err != nil {
-		t.Fatal(err)
+	readDraft := func() draftResponse {
+		t.Helper()
+		w := call("GET", "/api/stacks/gen", nil)
+		var view struct {
+			Digest string
+			Draft  draftResponse
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &view) != nil || view.Draft.Digest == "" || view.Draft.Digest == view.Digest {
+			t.Fatalf("expected distinct saved and draft digests, status %d", w.Code)
+		}
+		return view.Draft
 	}
-	s := stack.Snapshot{ID: "gen"}
-	if err = json.Unmarshal(raw, &s.Files); err != nil {
-		t.Fatal(err)
-	}
+	initial := readDraft()
+	s := stack.Snapshot{ID: "gen", Files: initial.Files}
 	type encrypted struct {
 		Path, Ciphertext, Manifest string
 		Generated                  []generatedResult
 	}
 	// Generation into a file that does not exist yet creates and provisions it.
-	w := call("POST", "/api/stacks/gen/environment/generate", generateRequest{Path: "secrets/app.env.age", Source: environmentSource{Version: 1, Digest: stack.Digest(s)},
+	w := call("POST", "/api/stacks/gen/environment/generate", generateRequest{Path: "secrets/app.env.age", Source: environmentSource{Version: initial.Version, Digest: initial.Digest},
 		Variables: []generateVariable{{Name: "DB_PASSWORD", Kind: "password"}, {Name: "JWT_SECRET", Kind: "jwt_secret"}, {Name: "OLD", Kind: "hex", Length: 16}}})
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body)
@@ -152,7 +158,8 @@ func TestGenerateEnvironmentEndToEnd(t *testing.T) {
 	if w = call("PUT", "/api/stacks/gen/draft", draft{Files: s.Files, Version: 1}); w.Code != 200 {
 		t.Fatal(w.Code, w.Body)
 	}
-	w = call("POST", "/api/stacks/gen/environment/generate", generateRequest{Path: first.Path, Source: environmentSource{Version: 2, Digest: stack.Digest(s)},
+	updated := readDraft()
+	w = call("POST", "/api/stacks/gen/environment/generate", generateRequest{Path: first.Path, Source: environmentSource{Version: updated.Version, Digest: updated.Digest},
 		Variables: []generateVariable{{Name: "DB_PASSWORD", Kind: "password"}, {Name: "OLD", Kind: "hex", Overwrite: true}, {Name: "API_KEY", Kind: "uuid"}}})
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body)
@@ -174,8 +181,9 @@ func TestGenerateEnvironmentEndToEnd(t *testing.T) {
 			t.Fatal("value leaked in response")
 		}
 	}
-	// Stale source, bad name and bad kind are refused.
+	// Stale versions, mismatched digests, bad names and bad kinds are refused.
 	for _, bad := range []generateRequest{
+		{Path: first.Path, Source: environmentSource{Version: updated.Version, Digest: initial.Digest}, Variables: []generateVariable{{Name: "X", Kind: "hex"}}},
 		{Path: first.Path, Source: environmentSource{Version: 1, Digest: stack.Digest(s)}, Variables: []generateVariable{{Name: "X", Kind: "hex"}}},
 		{Path: first.Path, Source: environmentSource{Version: 2, Digest: stack.Digest(s)}, Variables: []generateVariable{{Name: "bad name", Kind: "hex"}}},
 		{Path: first.Path, Source: environmentSource{Version: 2, Digest: stack.Digest(s)}, Variables: []generateVariable{{Name: "X", Kind: "rot13"}}},
