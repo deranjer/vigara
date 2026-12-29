@@ -29,6 +29,7 @@ type AgentRequest struct {
 // job. Empty Job means no work is currently available.
 type AgentResponse struct {
 	SupportsTelemetryDelivery bool                `json:"supportsTelemetryDelivery,omitempty"`
+	SupportsResources         bool                `json:"supportsResources,omitempty"`
 	ProtocolVersion           string              `json:"protocolVersion"`
 	ServerTime                time.Time           `json:"serverTime"`
 	PollAfterSeconds          int                 `json:"pollAfterSeconds"`

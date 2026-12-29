@@ -27,11 +27,11 @@ func TestManagementScopeAndRoleBoundary(t *testing.T) {
 			allowed    bool
 		}{
 			{"no consent", auth.RoleAdmin, nil, false},
-			{"old read consent", auth.RoleAdmin, []string{"devices.read", "containers.read", "backups.read", "alerts.read"}, op.scope == "containers.read"},
-			{"viewer", auth.RoleViewer, supportedScopes, op.scope == "containers.read"},
+			{"old read consent", auth.RoleAdmin, []string{"devices.read", "containers.read", "backups.read", "alerts.read"}, op.scope == "containers.read" || op.scope == "devices.read"},
+			{"viewer", auth.RoleViewer, supportedScopes, op.scope == "containers.read" || op.scope == "devices.read"},
 			{"selected resources", auth.RoleRestricted, supportedScopes, false},
 			{"operator", auth.RoleOperator, supportedScopes, op.scope != "stacks.deploy"},
-			{"administrator", auth.RoleAdmin, []string{op.scope}, true},
+			{"administrator", auth.RoleAdmin, []string{op.scope}, op.name != "get_resource_usage"},
 		} {
 			t.Run(op.name+"/"+tc.name, func(t *testing.T) {
 				h, _ := testHandler(t)

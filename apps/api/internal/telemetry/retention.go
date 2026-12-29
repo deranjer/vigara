@@ -248,6 +248,11 @@ func (s postgresStore) retainBatch(ctx context.Context, cfg RetentionConfig, now
 			return false, err
 		}
 	}
+	samples, err := tx.Exec(ctx, `DELETE FROM process_samples WHERE ctid IN
+ (SELECT ctid FROM process_samples WHERE (NOT spike AND observed_at<$1) OR (spike AND observed_at<$2) LIMIT 10000)`, now.Add(-7*24*time.Hour), now.Add(-30*24*time.Hour))
+	if err != nil {
+		return false, err
+	}
 	rollupDelete, err := tx.Exec(ctx, `DELETE FROM telemetry_metric_rollups WHERE ctid IN (SELECT ctid FROM telemetry_metric_rollups WHERE bucket_start < $1 LIMIT 10000)`, now.Add(-cfg.RollupAge))
 	if err != nil {
 		return false, err
@@ -265,7 +270,7 @@ func (s postgresStore) retainBatch(ctx context.Context, cfg RetentionConfig, now
 		return false, err
 	}
 	// Expired rollups and dedup keys must drain even when no raw rows remain.
-	return len(raw) == 0 && rollupDelete.RowsAffected() < 10000 && dedupDelete.RowsAffected() < 10000 && seriesDelete.RowsAffected() < 10000, nil
+	return samples.RowsAffected() < 10000 && len(raw) == 0 && rollupDelete.RowsAffected() < 10000 && dedupDelete.RowsAffected() < 10000 && seriesDelete.RowsAffected() < 10000, nil
 }
 
 // hourlyRoller is implemented by stores that keep hourly summaries current.

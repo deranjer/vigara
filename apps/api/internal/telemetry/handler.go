@@ -129,6 +129,11 @@ func decode(w http.ResponseWriter, r *http.Request, dst any) bool {
 }
 
 var metricUnits = map[string]string{
+	"cpu_user_percent": "%", "cpu_system_percent": "%", "cpu_iowait_percent": "%", "cpu_steal_percent": "%",
+	"cpu_load_1m": "1", "cpu_load_5m": "1", "cpu_load_15m": "1",
+	"memory_anonymous_bytes": "By", "memory_cache_bytes": "By", "memory_buffers_bytes": "By", "memory_slab_bytes": "By", "memory_kernel_stack_bytes": "By",
+	"memory_swap_used_bytes": "By", "memory_swap_total_bytes": "By", "memory_swap_in_bytes_per_second": "By/s", "memory_swap_out_bytes_per_second": "By/s",
+	"memory_pressure_10s_percent": "%", "memory_oom_kills_total": "1",
 	"cpu_used_percent":   "%",
 	"memory_total_bytes": "By", "memory_available_bytes": "By",
 	"memory_used_percent": "%", "uptime_seconds": "s",
@@ -172,9 +177,34 @@ func validate(s protocol.TelemetrySnapshot, agentID string, now time.Time) error
 	if err := s.Host.HardwareInventory.Validate(now); err != nil {
 		return err
 	}
+	if len(s.Cores) > 256 {
+		return errors.New("too many cores")
+	}
+	for _, v := range s.Cores {
+		if v < 0 || v > 100 {
+			return errors.New("invalid core usage")
+		}
+	}
+	if sample := s.Processes; sample != nil {
+		limit := 20
+		if sample.Spike {
+			limit = 60
+		}
+		if len(sample.Rows) > limit || !sample.ObservedAt.Equal(s.ObservedAt) {
+			return errors.New("invalid process sample")
+		}
+		for _, p := range sample.Rows {
+			if p.PID <= 0 || p.Started < 0 || len(p.Name) > 64 || len(p.User) > 64 || (p.Container != "" && (len(p.Container) != 12 || !dockerIDPattern.MatchString(p.Container))) || (p.CPU != nil && (*p.CPU < 0 || *p.CPU > 1000000)) {
+				return errors.New("invalid process")
+			}
+		}
+		if data, err := json.Marshal(sample); err != nil || len(data) > 32768 {
+			return errors.New("oversized process sample")
+		}
+	}
 	seenDocker := make(map[string]bool, len(s.DockerContainers))
 	for _, c := range s.DockerContainers {
-		if !dockerIDPattern.MatchString(c.ID) || seenDocker[c.ID] || len(c.Name) > 128 || len(c.Image) > 128 || len(c.State) > 32 {
+		if !dockerIDPattern.MatchString(c.ID) || seenDocker[c.ID] || len(c.Project) > 128 || len(c.Name) > 128 || len(c.Image) > 128 || len(c.State) > 32 {
 			return errors.New("invalid Docker container inventory")
 		}
 		if c.State != "created" && c.State != "restarting" && c.State != "running" && c.State != "removing" && c.State != "paused" && c.State != "exited" && c.State != "dead" {

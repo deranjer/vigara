@@ -71,6 +71,26 @@ func (s postgresStore) Ingest(ctx context.Context, agentID string, snapshots []p
 	if err = writeSnapshots(ctx, tx, agentID, snapshots, now, true); err != nil {
 		return err
 	}
+	for _, snapshot := range snapshots {
+		sample := snapshot.Processes
+		if sample == nil || snapshot.ObservedAt.Before(now.Add(-48*time.Hour)) {
+			continue
+		}
+		data, e := json.Marshal(sample)
+		if e != nil {
+			return e
+		}
+		width := int64(30)
+		if sample.Spike {
+			width = 900
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO process_samples(agent_id,observed_at,spike,slot,payload)
+ SELECT agent_id,observed_at,$3,$4,$5 FROM agent_telemetry
+ WHERE agent_id=$1 AND report_id=$2 AND observed_at=$6 ON CONFLICT DO NOTHING`,
+			agentID, snapshot.ID, sample.Spike, snapshot.ObservedAt.Unix()/width, string(data), snapshot.ObservedAt); err != nil {
+			return err
+		}
+	}
 	if _, err = tx.Exec(ctx, `UPDATE devices d SET last_seen_at=$2 FROM agent_identities i WHERE i.id=$1 AND d.id=i.device_id`, agentID, now); err != nil {
 		return err
 	}
@@ -104,6 +124,8 @@ func writeSnapshots(ctx context.Context, tx pgx.Tx, sourceID string, snapshots [
 	}
 	input := make([]inputSnapshot, 0, len(snapshots))
 	for _, snapshot := range snapshots {
+		// Keep process identities out of inventory, raw metrics and hourly rollups.
+		snapshot.Processes = nil
 		payload, marshalErr := json.Marshal(snapshot)
 		if marshalErr != nil {
 			return marshalErr

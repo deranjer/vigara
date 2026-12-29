@@ -6,7 +6,7 @@ import type { StatusTone } from './status'
 export type OverviewMetric = { name: string; value: number; unit: string; labels?: Record<string, string> }
 export type OverviewDevice = {
   id: string; name: string; status: string; agentId?: string | null; lastSeenAt?: string | null
-  latest?: { host?: { cpuModel?: string; logicalCpus?: number; totalMemoryBytes?: number }; metrics?: OverviewMetric[]; dockerContainers?: { id: string; name?: string; image?: string; state: string }[] }
+  latest?: { host?: { cpuModel?: string; logicalCpus?: number; totalMemoryBytes?: number }; metrics?: OverviewMetric[]; dockerContainers?: { project?: string; id: string; name?: string; image?: string; state: string }[] }
 }
 export type OverviewIncident = { id: string; status: string; summary: string; dimension: string; startedAt: string; resolvedAt?: string; acknowledgedAt?: string; mutedUntil?: string }
 export type OverviewUpdate = { agentId: string; device: string; ignored: boolean; result: { name: string; status: string } }
@@ -15,7 +15,6 @@ export type OverviewHost = { agentId: string; name: string; state: string; conta
 export type OverviewAudit = { id: number; occurredAt: string; actorName: string; action: string; targetKind?: string; targetId?: string; outcome: string }
 
 export type DeviceRow = { id: string; name: string; tone: StatusTone; status: string; detail: string; cpu: number | null; memory: number | null; disk: number | null; diskMount: string | null; containers: number | null; lastSeenAt: string | null }
-export type ContainerUsage = { deviceId: string; device: string; name: string; memoryBytes: number; cpu: number | null }
 export type AttentionItem = { key: string; tone: StatusTone; title: string; detail: string; action: string; to: Route }
 export type ActivityItem = { key: string; tone: StatusTone; text: string; at: string; to?: Route }
 
@@ -61,22 +60,6 @@ export function deviceRows(devices: OverviewDevice[]): DeviceRow[] {
       lastSeenAt: realDate(device.lastSeenAt),
     }
   })
-}
-
-/** Containers across every device, by memory in the latest telemetry, largest first. */
-export function topContainers(devices: OverviewDevice[], limit = 5): ContainerUsage[] {
-  const rows: ContainerUsage[] = []
-  for (const device of devices) {
-    const names = new Map((device.latest?.dockerContainers ?? []).map((c) => [c.id, c.name || c.id.slice(0, 12)]))
-    const metrics = device.latest?.metrics ?? []
-    for (const m of metrics) {
-      const id = m.labels?.container_id
-      if (m.name !== 'docker_memory_usage_bytes' || !id) continue
-      const cpu = metrics.find((other) => other.name === 'docker_cpu_capacity_used_percent' && other.labels?.container_id === id)?.value ?? null
-      rows.push({ deviceId: device.id, device: device.name, name: names.get(id) ?? id.slice(0, 12), memoryBytes: m.value, cpu })
-    }
-  }
-  return rows.sort((a, b) => b.memoryBytes - a.memoryBytes).slice(0, limit)
 }
 
 const listNames = (names: string[], max = 3) => names.length <= max ? names.join(', ').replace(/, ([^,]*)$/, ' and $1') : `${names.slice(0, max).join(', ')} and ${names.length - max} more`

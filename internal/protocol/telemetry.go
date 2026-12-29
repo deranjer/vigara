@@ -7,6 +7,8 @@ const MaxTelemetryRequestBytes = 1 << 20
 // TelemetrySnapshot is a point-in-time host report. Its ID is generated once
 // and retained in the agent's bounded offline queue until the server accepts it.
 type TelemetrySnapshot struct {
+	Processes        *ProcessSample     `json:"processes,omitempty"`
+	Cores            []int              `json:"cores,omitempty"`
 	ProtocolVersion  string             `json:"protocolVersion"`
 	ID               string             `json:"id"`
 	AgentID          string             `json:"agentId"`
@@ -23,10 +25,11 @@ type TelemetrySnapshot struct {
 // read-only Docker collector. Environment variables and container config are
 // deliberately excluded.
 type DockerContainer struct {
-	ID    string `json:"id"`
-	Name  string `json:"name,omitempty"`
-	Image string `json:"image,omitempty"`
-	State string `json:"state"`
+	Project string `json:"project,omitempty"`
+	ID      string `json:"id"`
+	Name    string `json:"name,omitempty"`
+	Image   string `json:"image,omitempty"`
+	State   string `json:"state"`
 }
 
 type TelemetrySnapshotBatch struct {

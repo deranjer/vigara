@@ -1,9 +1,9 @@
+import { Consumers } from './resource-panels'
 import { useEffect, useMemo, useState } from 'react'
 import { Alert, Button, Group, Loader, SegmentedControl, Skeleton, Table, Text, Title } from '@mantine/core'
 import { runLimited } from './container-utils'
 import { isInUse, resourcesPath, sizeLabel, type ImageRow, type NetworkRow, type VolumeRow } from './resource-utils'
-import { formatDockerMemory } from './metric-utils'
-import { activityItems, attentionItems, deviceRows, greeting, realDate, relativeTime, topContainers, type OverviewAudit, type OverviewDevice, type OverviewHost, type OverviewIncident, type OverviewStack, type OverviewUpdate } from './overview-utils'
+import { activityItems, attentionItems, deviceRows, greeting, realDate, relativeTime, type OverviewAudit, type OverviewDevice, type OverviewHost, type OverviewIncident, type OverviewStack, type OverviewUpdate } from './overview-utils'
 import { route, type Route } from './route'
 import { StatusText } from './status'
 import type { TrendResponse } from './trend-utils'
@@ -112,7 +112,6 @@ export function Overview({ userName, onNavigate }: { userName: string; onNavigat
   const { data, failed } = useOverviewData(refresh)
   const trends = useCpuTrends(data.devices, range)
   const rows = useMemo(() => deviceRows(data.devices ?? []), [data.devices])
-  const top = useMemo(() => topContainers(data.devices ?? []), [data.devices])
   const attention = useMemo(() => attentionItems(data), [data])
   const activity = useMemo(() => activityItems(data, 40).filter((item) => feed === 'all' || (feed === 'deploys' ? item.key.startsWith('deploy:') || item.text.startsWith('Stack') : item.key.startsWith('incident:') || item.key.startsWith('resolved:'))).slice(0, 15), [data, feed])
 
@@ -172,18 +171,7 @@ export function Overview({ userName, onNavigate }: { userName: string; onNavigat
 
         <UnusedResources hosts={data.hosts} refresh={refresh} />
 
-        <Panel title="Top containers by memory" actions={<><Text size="xs" c="dimmed">all devices</Text><Button size="xs" variant="subtle" onClick={() => onNavigate(route('containers'))}>All containers</Button></>} flush>
-          {top.length === 0 ? <Text c="dimmed" size="sm" p="md">{data.devices ? 'No container memory reported yet.' : 'Loading…'}</Text> : <Table className="vg-table" verticalSpacing={8}><Table.Tbody>{top.map((c) => {
-            const share = top[0].memoryBytes ? c.memoryBytes / top[0].memoryBytes * 100 : 0
-            const hostId = data.devices?.find((d) => d.id === c.deviceId)?.agentId
-            return <Table.Tr key={`${c.deviceId}/${c.name}`} className={hostId ? 'device-row' : undefined} onClick={hostId ? () => onNavigate(route('containers', hostId, c.name)) : undefined}>
-              <Table.Td><span className="vg-cell-name"><span><b>{c.name}</b><small>{c.device}</small></span></span></Table.Td>
-              <Table.Td w="45%"><span className="vg-bar" style={{ width: '100%' }}><i data-tone="info" style={{ width: `${share}%` }} /></span></Table.Td>
-              <Table.Td ta="right" className="vg-num">{formatDockerMemory(c.memoryBytes)}</Table.Td>
-              <Table.Td ta="right"><Text size="sm" c="dimmed" className="vg-num">{c.cpu === null ? '—' : `${c.cpu.toFixed(1)}% CPU`}</Text></Table.Td>
-            </Table.Tr>
-          })}</Table.Tbody></Table>}
-        </Panel>
+        <Consumers devices={data.devices ?? []} fleet onNavigate={onNavigate} />
       </div>
 
       <Panel title="Activity" actions={<SegmentedControl size="xs" value={feed} onChange={(v) => setFeed(v as typeof feed)} data={[{ value: 'all', label: 'All' }, { value: 'deploys', label: 'Stacks' }, { value: 'alerts', label: 'Alerts' }]} />} flush>

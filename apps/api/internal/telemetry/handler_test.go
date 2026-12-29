@@ -240,7 +240,7 @@ func telemetryTestPool(t *testing.T) *pgxpool.Pool {
 	}
 	t.Cleanup(pool.Close)
 	// Every telemetry test uses the same complete schema as a fresh server.
-	for _, name := range []string{"000001_initial_schema.up.sql", "000003_telemetry_series_freshness.up.sql", "000004_telemetry_delivery.up.sql", "000009_telemetry_rollup_flag.up.sql"} {
+	for _, name := range []string{"000001_initial_schema.up.sql", "000003_telemetry_series_freshness.up.sql", "000004_telemetry_delivery.up.sql", "000009_telemetry_rollup_flag.up.sql", "000025_process_samples.up.sql"} {
 		migration, err := os.ReadFile("../../migrations/" + name)
 		if err != nil {
 			t.Fatal(err)
@@ -426,5 +426,21 @@ func TestRetentionConfigRequiresAlertCompatibleRawWindow(t *testing.T) {
 	base.RollupAge += time.Hour
 	if err := base.Validate(); err == nil {
 		t.Fatal("accepted summary retention above 365 days")
+	}
+}
+
+func TestValidateProcessBounds(t *testing.T) {
+	now := time.Now()
+	s := validSnapshot("agent", "resources", now)
+	s.Processes = &protocol.ProcessSample{ObservedAt: now}
+	for i := 1; i <= 61; i++ {
+		s.Processes.Rows = append(s.Processes.Rows, protocol.Process{PID: i, Name: "worker"})
+		for _, spike := range []bool{false, true} {
+			s.Processes.Spike = spike
+			allowed := i <= 20 || (spike && i <= 60)
+			if err := validate(s, "agent", now); (err == nil) != allowed {
+				t.Fatalf("size=%d spike=%v err=%v", i, spike, err)
+			}
+		}
 	}
 }

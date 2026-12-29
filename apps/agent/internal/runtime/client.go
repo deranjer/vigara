@@ -153,6 +153,9 @@ func (c *Client) Cycle(ctx context.Context) (time.Duration, error) {
 		return 0, fmt.Errorf("server returned unsupported protocol %q", response.ProtocolVersion)
 	}
 	c.telemetryDeliverySupported = response.SupportsTelemetryDelivery
+	if c.Collector != nil {
+		c.Collector.ResourcesEnabled = response.SupportsResources
+	}
 	previousManagedProfile := c.State.ManagedBackupProfile
 	c.applyManagedBackup(ctx, response.ManagedBackup)
 	if response.Configuration != nil {

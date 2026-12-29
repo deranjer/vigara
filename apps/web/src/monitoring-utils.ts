@@ -8,6 +8,11 @@ export function labelKey(labels: Record<string, string> = {}) {
 }
 
 const labels: Record<string, string> = {
+  cpu_user_percent: 'User', cpu_system_percent: 'System', cpu_iowait_percent: 'I/O wait', cpu_steal_percent: 'Steal',
+  cpu_load_1m: '1 minute', cpu_load_5m: '5 minutes', cpu_load_15m: '15 minutes',
+  memory_cache_bytes: 'Page cache', memory_buffers_bytes: 'Buffers', memory_anonymous_bytes: 'Anonymous', memory_kernel_stack_bytes: 'Kernel stacks', memory_slab_bytes: 'Slab',
+  memory_swap_in_bytes_per_second: 'Swap in', memory_swap_out_bytes_per_second: 'Swap out', memory_swap_total_bytes: 'Swap total', memory_swap_used_bytes: 'Swap used',
+  memory_pressure_10s_percent: 'Memory pressure · 10 s', memory_oom_kills_total: 'OOM kills since boot',
   cpu_used_percent: 'CPU use', memory_used_percent: 'Memory use', memory_available_bytes: 'Available', memory_total_bytes: 'Total',
   filesystem_free_bytes: 'Free', filesystem_total_bytes: 'Total', disk_read_bytes_per_second: 'Read', disk_write_bytes_per_second: 'Write',
   network_receive_bytes_per_second: 'Receive', network_send_bytes_per_second: 'Send', uptime_seconds: 'Uptime',
@@ -77,9 +82,15 @@ export function monitoringSections(metrics: Measurement[], containers: { id: str
     } else if (metric.name.startsWith('synology_')) {
       section = 'synology'
     } else if (metric.name.startsWith('memory_')) {
-      section = 'system'; card = 'memory'; title = 'Memory'
+      section = 'system'
+      if (['memory_total_bytes','memory_available_bytes','memory_used_percent'].includes(metric.name)) { card = 'memory'; title = 'Memory' }
+      else if (metric.name.endsWith('_bytes_per_second')) { card = 'swap-rate'; title = 'Swap activity' }
+      else if (metric.name.startsWith('memory_swap_')) { card = 'swap'; title = 'Swap' }
+      else if (metric.name.endsWith('_bytes')) { card = 'memory-detail'; title = 'Memory breakdown' }
     } else if (metric.name.startsWith('cpu_') || metric.name === 'uptime_seconds') {
       section = 'system'
+      if (metric.name.startsWith('cpu_load_')) { card = 'load'; title = 'Load average' }
+      else if (metric.name.startsWith('cpu_') && metric.name !== 'cpu_used_percent') { card = 'cpu-time'; title = 'CPU time' }
     }
     const target = sections.find(item => item.id === section)!
     let group = target.groups.find(item => item.id === groupId)

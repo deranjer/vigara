@@ -493,7 +493,7 @@ func (h *Handler) poll(w http.ResponseWriter, r *http.Request) {
 		job.Deadline = time.Now().UTC().Add(backupExecutionLimit)
 	}
 	configuration := &protocol.AgentConfiguration{Version: "backup-v1", GeneratedAt: time.Now().UTC(), Modules: []protocol.ModuleConfiguration{{ModuleID: "restic.backup", ModuleVersion: "1.0.0", Enabled: true}}}
-	writeJSON(w, protocol.AgentResponse{ProtocolVersion: protocol.CurrentVersion, ServerTime: time.Now().UTC(), PollAfterSeconds: 30, SupportsTelemetryDelivery: true, Configuration: configuration, Job: job, BackupProgressEnabled: req.SupportsBackupProgress, ManagedBackup: desired})
+	writeJSON(w, protocol.AgentResponse{ProtocolVersion: protocol.CurrentVersion, ServerTime: time.Now().UTC(), PollAfterSeconds: 30, SupportsTelemetryDelivery: true, SupportsResources: true, Configuration: configuration, Job: job, BackupProgressEnabled: req.SupportsBackupProgress, ManagedBackup: desired})
 }
 
 func (h *Handler) reports(w http.ResponseWriter, r *http.Request) {

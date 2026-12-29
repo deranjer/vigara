@@ -98,6 +98,8 @@ func RegisterAPI(mux *http.ServeMux, cfg Config) {
 	mux.HandleFunc("GET /api/containers/{agent}/{id}/exec", a.exec)
 	mux.HandleFunc("GET /api/containers/{agent}/shell", a.hostExec)
 	mux.HandleFunc("POST /api/containers/{agent}/host-run", a.hostRun)
+	mux.HandleFunc("GET /api/containers/{agent}/processes", a.processes)
+	mux.HandleFunc("GET /api/containers/{agent}/usage", a.usage)
 	a.registerResources(mux)
 	a.registerFiles(mux)
 	a.registerLogFeatures(mux)

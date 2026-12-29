@@ -228,7 +228,7 @@ func (c *Collector) Collect(ctx context.Context) Result {
 			name = strings.TrimPrefix(item.Names[0], "/")
 		}
 		state := truncate(item.State, 32)
-		r.Containers = append(r.Containers, protocol.DockerContainer{ID: item.ID, Name: truncate(name, 128), Image: truncate(item.Image, 128), State: state})
+		r.Containers = append(r.Containers, protocol.DockerContainer{ID: item.ID, Project: truncate(item.Labels["com.docker.compose.project"], 128), Name: truncate(name, 128), Image: truncate(item.Image, 128), State: state})
 		if item.State != "running" {
 			continue
 		}

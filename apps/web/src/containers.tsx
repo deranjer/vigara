@@ -1,3 +1,4 @@
+import { sortedBy } from './resource-usage'
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { Alert, Button, Checkbox, Group, Loader, Menu, SegmentedControl, Table, Text, TextInput, Title, UnstyledButton } from '@mantine/core'
 import { IconChevronRight, IconColumns3, IconDots, IconSearch } from '@tabler/icons-react'
@@ -75,12 +76,15 @@ function Fleet({ hosts, error, role, refresh, onNavigate, open }: { hosts: HostE
   const scope = useAtomValue(deviceScopeAtom)
   const [state, setState] = useState<StateFilter>('all')
   const [layout, setLayout] = useState<Layout>(() => stored<{ layout: Layout }>('vigara.containers.view', { layout: 'stack' }).layout)
-  const [columns, setColumns] = useState<Columns>(() => stored<Columns>('vigara.containers.columns', { cpu: false, memory: false }))
+  const [columns, setColumns] = useState<Columns>(() => stored<Columns>('vigara.containers.columns', { cpu: true, memory: true }))
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [pings, setPings] = useState<Record<string, PingResult>>({})
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const usage = useUsage(columns.cpu || columns.memory || open !== null)
 
+  const [order, setOrder] = useState<{ key: 'cpu' | 'memory'; desc: boolean }>()
+  const header = (key: 'cpu' | 'memory', label: string) => <UnstyledButton onClick={() => setOrder({ key, desc: order?.key !== key || !order.desc })}>{label}{order?.key === key && (order.desc ? ' ↓' : ' ↑')}</UnstyledButton>
+  const ordered = (list: FleetRow[]) => order && columns[order.key] ? sortedBy(list, r => usage.get(usageKey(r))?.[order.key === 'cpu' ? 'cpu' : 'memoryBytes'], order.desc) : [...list].sort((a,b) => a.name.localeCompare(b.name))
   const allRows = useMemo(() => fleetRows(hosts ?? []), [hosts])
   const devices = useMemo(() => new Map(hosts?.map((host) => [host.agentId, host.name])), [hosts])
   const scoped = useMemo(() => allRows.filter((row) => matchesDevice(scope, row.hostId)), [allRows, scope])
@@ -176,11 +180,11 @@ function Fleet({ hosts, error, role, refresh, onNavigate, open }: { hosts: HostE
       : <div className="vg-panel"><div className="table-scroll"><Table className="vg-table vg-container-table" highlightOnHover verticalSpacing={7}>
         <Table.Thead><Table.Tr>
           {showSelect && <Table.Th w={36}><Checkbox size="xs" aria-label="Select all shown" checked={rows.filter(selectable).length > 0 && rows.filter(selectable).every((row) => selected.has(key(row)))} onChange={(event) => toggleMany(rows, event.currentTarget.checked)} /></Table.Th>}
-          <Table.Th>Name</Table.Th><Table.Th>State</Table.Th><Table.Th className="vg-wide">Image</Table.Th><Table.Th className="vg-wide">Ports</Table.Th>{showDevice && <Table.Th className="vg-wide">Device</Table.Th>}{columns.cpu && <Table.Th ta="right" className="vg-wide">CPU</Table.Th>}{columns.memory && <Table.Th ta="right">Memory</Table.Th>}
+          <Table.Th>Name</Table.Th><Table.Th>State</Table.Th><Table.Th className="vg-wide">Image</Table.Th><Table.Th className="vg-wide">Ports</Table.Th>{showDevice && <Table.Th className="vg-wide">Device</Table.Th>}{columns.cpu && <Table.Th ta="right" className="vg-wide">{header('cpu', 'Host CPU')}</Table.Th>}{columns.memory && <Table.Th ta="right">{header('memory', 'Memory')}</Table.Th>}
         </Table.Tr></Table.Thead>
         <Table.Tbody>
           {rows.length === 0 && <Table.Tr><Table.Td colSpan={columnCount}><Text c="dimmed" size="sm" py="sm">{scoped.length ? 'No containers match these filters.' : 'No containers.'}</Text></Table.Td></Table.Tr>}
-          {layout === 'flat' ? [...rows].sort((a, b) => a.name.localeCompare(b.name)).map(renderRow) : groups.map((group) => {
+          {layout === 'flat' ? ordered(rows).map(renderRow) : groups.map((group) => {
             const shut = collapsed.has(group.key)
             return <Fragment key={group.key}>
               <Table.Tr className="vg-group-row">
@@ -194,7 +198,7 @@ function Fleet({ hosts, error, role, refresh, onNavigate, open }: { hosts: HostE
                   {group.project && <Button size="compact-xs" variant="subtle" className="vg-group-link" onClick={() => onNavigate(routeOf('stacks', group.project))} title={`Open the ${group.project} stack`}>Stack</Button>}
                 </Table.Td>
               </Table.Tr>
-              {!shut && group.rows.map(renderRow)}
+              {!shut && ordered(group.rows).map(renderRow)}
             </Fragment>
           })}
         </Table.Tbody>
