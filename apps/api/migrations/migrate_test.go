@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-const currentSchemaVersion = 24
+const currentSchemaVersion = 25
 
 func testDatabase(t *testing.T) (string, *pgx.Conn) {
 	t.Helper()
@@ -106,10 +106,10 @@ func TestInitialSchemaIncludesCurrentFeaturesAndSupportsReset(t *testing.T) {
 	}
 	ctx := context.Background()
 	var tables int
-	if err := conn.QueryRow(ctx, "SELECT count(*) FROM pg_tables WHERE schemaname=current_schema() AND tablename<>'schema_migrations'").Scan(&tables); err != nil || tables != 67 {
+	if err := conn.QueryRow(ctx, "SELECT count(*) FROM pg_tables WHERE schemaname=current_schema() AND tablename<>'schema_migrations'").Scan(&tables); err != nil || tables != 68 {
 		t.Fatalf("table count=%d err=%v", tables, err)
 	}
-	for _, table := range []string{"device_sessions", "spent_refresh_tokens", "published_services", "service_credentials", "stack_github_app", "stack_github_app_setups", "managed_backup_profiles", "scheduled_tasks", "mcp_oauth_clients", "mcp_deployment_settings", "telemetry_metric_rollups", "synology_monitors", "telemetry_sources", "network_monitors"} {
+	for _, table := range []string{"process_samples", "device_sessions", "spent_refresh_tokens", "published_services", "service_credentials", "stack_github_app", "stack_github_app_setups", "managed_backup_profiles", "scheduled_tasks", "mcp_oauth_clients", "mcp_deployment_settings", "telemetry_metric_rollups", "synology_monitors", "telemetry_sources", "network_monitors"} {
 		var exists bool
 		if err := conn.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", table).Scan(&exists); err != nil || !exists {
 			t.Fatalf("missing %s: %v", table, err)
@@ -124,7 +124,7 @@ func TestInitialSchemaIncludesCurrentFeaturesAndSupportsReset(t *testing.T) {
 		t.Fatalf("authentication default=%q err=%v", mode, err)
 	}
 	// Remove later tables before exercising the original schema reset.
-	for _, name := range []string{"000024_device_sessions.down.sql", "000023_published_services.down.sql", "000022_mcp_deployment_settings.down.sql", "000021_tplink_polling.down.sql", "000020_tplink_credentials.down.sql", "000019_network_monitoring.down.sql"} {
+	for _, name := range []string{"000025_process_samples.down.sql", "000024_device_sessions.down.sql", "000023_published_services.down.sql", "000022_mcp_deployment_settings.down.sql", "000021_tplink_polling.down.sql", "000020_tplink_credentials.down.sql", "000019_network_monitoring.down.sql"} {
 		migration, err := files.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)

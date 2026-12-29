@@ -127,6 +127,9 @@ Client interface names can change. The discovery documents are the source of tru
 | --- | --- | --- |
 | `get_profile` | Any authenticated connection | Stable account ID and display name |
 | `list_devices` | `devices.read` | Devices, latest agent, heartbeat, and monitoring status |
+| `list_processes` | `devices.read` | Up to 50 visible Linux processes by CPU or RSS. Repeat after two seconds for CPU when the live sampler is cold. |
+| `get_resource_usage` | `devices.read` and `containers.read` | Host, container and stack statistics, workload values at the host peak, nearby process leaders and recent threshold capture times. Backup start times also require `backups.read`. |
+| `get_container_memory_trends` | `containers.read` | Up to 100 containers ranked by change in daily mean working set over the last seven days of completed hourly rollups. UTC days may be partial. |
 | `list_containers` | `containers.read` | Latest collected names, images, and states; no environment/configuration secrets |
 | `get_container_logs` | `containers.read` | Finite live log snapshot from stdout and stderr; optional line count, start time and timestamps |
 | `run_host_command` | `devices.exec` | One allowlisted read-only command on a device (disk, memory, uptime, directory listings and sizes, Docker listings); bounded output |
@@ -195,6 +198,15 @@ stopping a container uses `container_action` with
 Agent-side Docker tier and deployment capability checks still apply. Image pulls
 and recreation can take several minutes; cancellation or an incomplete response
 requires checking current state before retrying.
+
+For a resource investigation, pass the `agentId` from `list_devices`.
+Omit timestamps for the latest report or give `get_resource_usage` both
+`since` and `until` as RFC3339 timestamps, up to 24 hours apart. The end
+is exclusive. Use `group: "stack"` for Compose totals. Set `focus` to
+`cpu` or `memory` for peak attribution or live process sorting.
+Use `atPeak` for simultaneous contributions and `consumers` for individual
+peaks and averages. A count of zero means unavailable. Check sample times
+before attributing a spike. See [agent monitoring](agent.md#investigating-cpu-and-memory).
 
 Read logs with `get_container_logs`, for example:
 `{"agentId":"<uuid>","containerId":"web","tail":100,"timestamps":true}`.

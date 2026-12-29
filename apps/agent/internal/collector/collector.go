@@ -37,6 +37,8 @@ type counters struct {
 // Collector retains only the immediately previous I/O counters, needed to
 // calculate rates without reporting cumulative counters as throughput.
 type Collector struct {
+	ResourcesEnabled    bool
+	resources           resourceSampler
 	hardware            *protocol.HardwareInventory
 	storage             storageSource
 	previousDisk        map[string]counters
@@ -209,6 +211,15 @@ func (c *Collector) Collect(ctx context.Context) protocol.TelemetrySnapshot {
 		c.networkCheckResults = nil
 		c.networkChecksAt = time.Time{}
 	}
+	// Take host readings together before waiting on Docker. Preserve the existing
+	// metric budget for Docker and append optional breakdowns in any remaining space.
+	var extra []protocol.TelemetryMetric
+	if c.ResourcesEnabled {
+		n := len(snapshot.Metrics)
+		c.resources.collect(ctx, &snapshot)
+		extra = append(extra, snapshot.Metrics[n:]...)
+		snapshot.Metrics = snapshot.Metrics[:n]
+	}
 	c.collectDocker(&snapshot, capabilities, fail, ctx)
 	c.collectSynology(&snapshot, capabilities, fail, ctx)
 	if ctx.Err() == nil {
@@ -218,6 +229,13 @@ func (c *Collector) Collect(ctx context.Context) protocol.TelemetrySnapshot {
 		snapshot.Host.HardwareInventory = c.hardware
 		if c.hardware != nil {
 			capabilities["hardware_inventory"] = true
+		}
+	}
+	if c.ResourcesEnabled {
+		snapshot.Metrics = append(snapshot.Metrics, extra[:min(len(extra), max(0, 512-len(snapshot.Metrics)))]...)
+	} else {
+		for i := range snapshot.DockerContainers {
+			snapshot.DockerContainers[i].Project = ""
 		}
 	}
 	for capability := range capabilities {

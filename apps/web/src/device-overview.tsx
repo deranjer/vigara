@@ -1,3 +1,6 @@
+import { Breakdown, Consumers, Investigation } from './resource-panels'
+import type { WindowRange } from './resource-usage'
+import { Modal } from '@mantine/core'
 import { DeviceBackupLine } from './backup-status'
 import { useEffect, useMemo, useState } from 'react'
 import { Button, Group, Loader, SegmentedControl, Table, Text } from '@mantine/core'
@@ -6,9 +9,9 @@ import type { HostEntry } from './container-utils'
 import { driveUsage } from './device-info-utils'
 import { getJson, type Device } from './device-types'
 import { compareValues, containersByStack, gigabytes, osName, shortUptime, type DeviceTab } from './device-utils'
-import { formatDockerMemory, formatMetric } from './metric-utils'
-import { topContainers, worstDisk } from './overview-utils'
-import { route, type Route } from './route'
+import { formatMetric } from './metric-utils'
+import { worstDisk } from './overview-utils'
+import type { Route } from './route'
 import type { TrendResponse } from './trend-utils'
 import { MetricBar, Panel, Sparkline, Stat } from './ui'
 
@@ -35,6 +38,7 @@ function useTrend(deviceId: string, range: Range): TrendResponse | null {
 
 /** A device at a glance: four headline figures, CPU and memory over time, its containers, disks and identity. */
 export function DeviceOverview({ device, host, onNavigate, onOpenTab }: { device: Device; host: HostEntry | null; onNavigate: (route: Route) => void; onOpenTab: (tab: DeviceTab) => void }) {
+  const [investigate, setInvestigate] = useState<WindowRange>()
   const [range, setRange] = useState<Range>('24h')
   const trend = useTrend(device.id, range)
   const lines = useMemo(() => trend ? { cpu: compareValues(trend, 'cpu'), memory: compareValues(trend, 'memory'), disk: compareValues(trend, 'disk'), network: compareValues(trend, 'network') } : null, [trend])
@@ -49,7 +53,6 @@ export function DeviceOverview({ device, host, onNavigate, onOpenTab }: { device
   const disk = worstDisk(device)
   const network = latestSum(device, ['network_receive_bytes_per_second', 'network_send_bytes_per_second'])
   const memoryUsed = memory !== null && host_?.totalMemoryBytes ? memory / 100 * host_.totalMemoryBytes : null
-  const top = topContainers([device], 6)
   const drives = driveUsage(device.latest?.metrics)
   const stacks = containersByStack(host?.containers ?? [])
   const networkPeak = lines ? Math.max(1, ...lines.network.filter((v): v is number => v !== null)) : 1
@@ -78,11 +81,18 @@ export function DeviceOverview({ device, host, onNavigate, onOpenTab }: { device
         </>}>
           {!trend ? <Group h={200} justify="center"><Loader size="sm" /></Group>
             : chart.every((row) => row.cpu === null && row.memory === null) ? <Text c="dimmed" size="sm">No measurements in this range.</Text>
-            : <LineChart h={200} data={chart} dataKey="timestamp" connectNulls={false} withDots={false} strokeWidth={1.5} curveType="linear" withLegend legendProps={{ verticalAlign: 'top', height: 28 }}
+            : <LineChart lineChartProps={{ onClick: state => {
+              const start = Number(state?.activeLabel)
+              if (device.agentId && Number.isFinite(start)) setInvestigate({ start, end: start + trend.stepSeconds * 1000 })
+            } }} h={200} data={chart} dataKey="timestamp" connectNulls={false} withDots={false} strokeWidth={1.5} curveType="linear" withLegend legendProps={{ verticalAlign: 'top', height: 28 }}
               series={[{ name: 'cpu', label: 'CPU', color: 'blue.6' }, { name: 'memory', label: 'Memory', color: 'teal.6' }]}
               valueFormatter={(v) => `${v.toFixed(1)}%`} yAxisProps={{ domain: [0, 100], width: 48, tickFormatter: (v: number) => `${v}%` }}
               xAxisProps={{ type: 'number', domain: ['dataMin', 'dataMax'], tickFormatter: (v: number) => range === '7d' ? new Date(v).toLocaleDateString([], { weekday: 'short' }) : new Date(v).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }}
               tooltipProps={{ labelFormatter: (v) => new Date(Number(v)).toLocaleString() }} />}
+          {device.agentId && <Group gap="xs"><Text size="xs" c="dimmed">Select a point to investigate that interval.</Text><Button size="compact-xs" variant="subtle" onClick={() => setInvestigate({ start: Date.now() - 3600000, end: Date.now() })}>Investigate last hour</Button></Group>}
+          <Modal opened={!!investigate} onClose={() => setInvestigate(undefined)} size="xl" title="Investigate resource usage">
+            {investigate && <Investigation device={device} initial={investigate} />}
+          </Modal>
         </Panel>
 
         <Panel title="Containers by stack" count={host?.containers.length} actions={<Button size="xs" variant="subtle" onClick={() => onOpenTab('containers')}>All containers</Button>} flush>
@@ -102,16 +112,8 @@ export function DeviceOverview({ device, host, onNavigate, onOpenTab }: { device
       </div>
 
       <div className="vg-col">
-        <Panel title="Top containers by memory" flush>
-          {!top.length ? <Text c="dimmed" size="sm" p="md">No container memory reported.</Text> : <Table className="vg-table" verticalSpacing={7}><Table.Tbody>{top.map((c) => {
-            const share = top[0].memoryBytes ? c.memoryBytes / top[0].memoryBytes * 100 : 0
-            return <Table.Tr key={c.name} className={device.agentId ? 'device-row' : undefined} onClick={device.agentId ? () => onNavigate(route('containers', device.agentId!, c.name)) : undefined}>
-              <Table.Td><b className="vg-ellipsis">{c.name}</b></Table.Td>
-              <Table.Td w="38%"><span className="vg-bar" style={{ width: '100%' }}><i data-tone="info" style={{ width: `${share}%` }} /></span></Table.Td>
-              <Table.Td ta="right" className="vg-num">{formatDockerMemory(c.memoryBytes)}</Table.Td>
-            </Table.Tr>
-          })}</Table.Tbody></Table>}
-        </Panel>
+        <Consumers devices={[device]} onNavigate={onNavigate} />
+        {device.agentId && <Breakdown device={device} />}
 
         <Panel title="Filesystems" count={drives.length || undefined}>
           {!drives.length ? <Text c="dimmed" size="sm">No filesystems reported.</Text> : <div className="vg-fs">{drives.map((drive) => {

@@ -5,6 +5,72 @@ title: "Agent enrollment and services"
 For dashboard-triggered and automatic client package installation, see
 [Client self updates](client-updates.md).
 
+## Investigating CPU and memory
+
+Update the server and web app first, then the Linux agent. The agent starts
+sending resource details after the server advertises support at check-in.
+Older reports still support container rankings when Docker metrics are present.
+Compose grouping needs a reported project name.
+
+1. Open **Devices → Overview → Top consumers**. Choose CPU or memory and
+   compare containers or stacks. **Now** uses the latest report. **1h** and
+   **24h** calculate sample averages or peaks on demand. A stack peak uses
+   the sum of its containers at the same observation. Missing readings are
+   excluded from averages. In **Containers**, use the CPU and memory column
+   headers to sort. The flat view sorts across stacks.
+2. Select a point on the device CPU and memory chart. The investigation uses
+   the underlying reports from that chart interval. Choose CPU or memory to
+   rank workloads at the corresponding host peak. Compare each workload with
+   its own interval average and check nearby process samples and backup starts.
+3. On Linux, open **Processes → Live** to search and sort visible processes.
+   **History** includes a selector for the 100 most recent threshold captures.
+   For individual metric trends and custom time windows use **Metrics**.
+
+Container rankings use percent of the whole host. One busy core is 12.5% of
+an eight-core host and 100% in the process list. Unattributed CPU is an estimate
+because host and Docker counters can cover slightly different intervals.
+It can include missing containers. Process RSS includes shared pages, so
+summing it can double-count memory. Compare Docker working sets with available
+memory, swap rates and memory pressure. Page cache can be reclaimed. Memory
+pressure measures the fraction of time at least one task stalled on memory
+over the last ten seconds. The OOM kill count is cumulative since boot.
+
+### Collection and retention
+
+Process monitoring is enabled by default on Linux. Accounts with device read
+access can see process names, local users or numeric UIDs, IDs, start times,
+CPU, RSS and matched container IDs. The agent reads the visible procfs namespace
+and uses cgroups for attribution. Hidden processes and brief spikes between
+samples may be missed. Unmatched cgroups appear as Host. The agent collects
+no command lines or process environments. No shell permission is needed.
+
+| Data | Bound | Lifetime |
+| --- | --- | --- |
+| Regular sample | Top 10 CPU and top 10 RSS, deduplicated, at most once per 30 seconds | 7 days |
+| Threshold capture | Top 30 of each, at most once per 15 minutes | 30 days |
+| Live list | Up to 1,024 entries, shared two-second cache while requested | Memory only |
+| Host details | Up to 18 additional fixed metrics and 256 per-core values | Existing telemetry settings, per-core values in raw reports only |
+
+The procfs scan stops at 8,192 PIDs or 250 ms. CPU needs two readings of
+the same process. The server stores one bounded process payload per time slot,
+separately from raw reports and rollups. The retention worker expires samples
+in batches. Check the server's telemetry table storage logs for the actual
+size of `process_samples`. The normal metric limit still applies, so a full
+report may omit some host details.
+
+Set these environment variables on the agent service and restart to change
+the defaults. Thresholds are host percentages greater than zero and at most
+100. Either threshold triggers a detailed capture at the next observation.
+
+```dotenv
+VIGARA_PROCESSES_ENABLED=true
+VIGARA_SPIKE_CPU=85
+VIGARA_SPIKE_MEMORY=90
+```
+
+Setting `VIGARA_PROCESSES_ENABLED=false` disables both live and historical
+process collection. Previously captured samples expire on their usual schedule.
+
 ## Device shells
 
 Open a device's **Shell** tab for an interactive terminal. Linux uses bash when

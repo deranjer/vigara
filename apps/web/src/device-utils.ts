@@ -5,7 +5,7 @@ import type { StatusTone } from './status'
 import { deliverySummary, recent } from './telemetry-delivery-utils'
 import type { TrendResponse } from './trend-utils'
 
-export const deviceTabs = ['overview', 'metrics', 'containers', 'backups', 'settings'] as const
+export const deviceTabs = ['overview', 'metrics', 'processes', 'containers', 'backups', 'settings'] as const
 export type DeviceTab = (typeof deviceTabs)[number]
 
 /** The tab named in the address (#/devices/<id>/<tab>), or Overview. */

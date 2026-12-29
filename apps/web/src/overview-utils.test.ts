@@ -1,5 +1,6 @@
+import { currentRows, sortedBy } from './resource-usage'
 import { describe, expect, it } from 'vitest'
-import { activityItems, attentionItems, deviceRows, relativeTime, topContainers, worstDisk, type OverviewDevice } from './overview-utils'
+import { activityItems, attentionItems, deviceRows, relativeTime, worstDisk, type OverviewDevice } from './overview-utils'
 import { route } from './route'
 
 const fs = (mount: string, total: number, free: number) => [
@@ -32,10 +33,12 @@ describe('overview data', () => {
   })
 
   it('ranks containers by memory and names them from the inventory', () => {
-    expect(topContainers([pi, laptop])).toEqual([
-      { deviceId: 'd1', device: 'edge-pi', name: 'kuma', memoryBytes: 900, cpu: 2.5 },
-      { deviceId: 'd1', device: 'edge-pi', name: 'pihole', memoryBytes: 400, cpu: null },
+    const rows = currentRows([pi, laptop], false)
+    expect(sortedBy(rows, row => row.memory, true)).toMatchObject([
+      { agent: 'a1', device: 'edge-pi', name: 'kuma', memory: 900, cpu: 2.5 },
+      { agent: 'a1', device: 'edge-pi', name: 'pihole', memory: 400, cpu: null },
     ])
+    expect(sortedBy(rows, row => row.cpu, false).map(row => row.name)).toEqual(['kuma', 'pihole'])
   })
 
   it('lists what needs attention, most serious first, each with a link', () => {

@@ -43,6 +43,9 @@ func (managementAuthorizer) Authorize(w http.ResponseWriter, r *http.Request, pe
 }
 
 type managementInput struct {
+	Until       string         `json:"until,omitempty" jsonschema:"Exclusive RFC3339 end for get_resource_usage"`
+	Group       string         `json:"group,omitempty" jsonschema:"Use stack to sum simultaneous container usage by Compose project"`
+	Focus       string         `json:"focus,omitempty" jsonschema:"Choose cpu or memory for the process snapshot nearest the host peak"`
 	StackID     string         `json:"stackId,omitempty" jsonschema:"Stack ID for stack-specific tools"`
 	AgentID     string         `json:"agentId,omitempty" jsonschema:"Enrolled agent UUID for Docker tools"`
 	ContainerID string         `json:"containerId,omitempty" jsonschema:"Container ID or name for container tools"`
@@ -51,7 +54,7 @@ type managementInput struct {
 	Ref         string         `json:"ref,omitempty" jsonschema:"Resource reference for inspect_docker_resource"`
 	Commit      string         `json:"commit,omitempty" jsonschema:"Optional saved revision for get_stack"`
 	Tail        *int           `json:"tail,omitempty" jsonschema:"Log snapshot line count: 1 to 5000; default 200"`
-	Since       string         `json:"since,omitempty" jsonschema:"Read logs since this RFC3339 timestamp"`
+	Since       string         `json:"since,omitempty" jsonschema:"Inclusive RFC3339 start for logs or resource usage"`
 	Command     string         `json:"command,omitempty" jsonschema:"Allowlisted read-only command for run_host_command"`
 	Path        string         `json:"path,omitempty" jsonschema:"Absolute path for the ls and du commands"`
 	Timestamps  bool           `json:"timestamps,omitempty" jsonschema:"Include Docker log timestamps"`
@@ -64,6 +67,9 @@ type managementOperation struct {
 }
 
 var managementOperations = []managementOperation{
+	{"list_processes", "Read up to 50 live Linux processes for agentId, sorted by focus (cpu or memory). CPU is percent of one core, absent until the second observation after 2 seconds. RSS in bytes, started in Unix seconds. No command lines.", "devices.read", "GET", "/api/containers/{agentId}/processes", true},
+	{"get_resource_usage", "Read latest or interval CPU, memory, Docker and stack statistics, process leaders near peak, recent spikes and backup starts for agentId. Requires devices.read and containers.read. Supply both since and until for up to 24 hours. CPU is host capacity percent except process CPU (one core). Count zero means unavailable. Compare sample timestamps and coverage.", "devices.read", "GET", "/api/containers/{agentId}/usage", true},
+	{"get_container_memory_trends", "Read seven days of hourly rollups as daily mean bytes UTC for agentId, up to 100 containers by growth. Incomplete days possible.", "containers.read", "GET", "/api/containers/{agentId}/usage", true},
 	{"list_stacks", "List Compose stacks, targets and deployment state.", "stacks.deploy", "GET", "/api/stacks", true},
 	{"get_stack", "Read Compose source and your current draft. Requires stackId; optional commit selects history. Source can contain credentials.", "stacks.deploy", "GET", "/api/stacks/{stackId}", true},
 	{"get_stack_history", "Read saved stack revisions. Requires stackId.", "stacks.deploy", "GET", "/api/stacks/{stackId}/history", true},
@@ -111,6 +117,19 @@ func (op managementOperation) target(input managementInput) (string, error) {
 		return "", errors.New("kind must be images, networks or volumes")
 	}
 	query := url.Values{}
+	if op.name == "list_processes" {
+		query.Set("top", "50")
+		query.Set("focus", input.Focus)
+	}
+	if op.name == "get_container_memory_trends" {
+		query.Set("range", "7d")
+	}
+	if op.name == "get_resource_usage" {
+		query.Set("since", input.Since)
+		query.Set("until", input.Until)
+		query.Set("group", input.Group)
+		query.Set("focus", input.Focus)
+	}
 	if op.name == "get_container_logs" {
 		if input.Tail != nil {
 			if *input.Tail < 1 || *input.Tail > 5000 {
@@ -145,12 +164,15 @@ func (h *Handler) addManagementTools(server *mcp.Server, p principal) {
 	}
 	for _, op := range managementOperations {
 		tool := readTool(op.name, op.description, op.scope)
+		if op.name == "get_resource_usage" {
+			tool.Meta["securitySchemes"] = []map[string]any{{"type": "oauth2", "scopes": []string{"devices.read", "containers.read"}}}
+		}
 		if !op.readOnly {
 			yes := true
 			tool.Annotations = &mcp.ToolAnnotations{DestructiveHint: &yes, OpenWorldHint: &yes}
 		}
 		mcp.AddTool(server, tool, func(ctx context.Context, _ *mcp.CallToolRequest, input managementInput) (*mcp.CallToolResult, map[string]any, error) {
-			if !slicesAllow(p, op.scope) {
+			if !slicesAllow(p, op.scope) || (op.name == "get_resource_usage" && !slicesAllow(p, "containers.read")) {
 				h.record(ctx, p.User, "mcp."+op.name, p.GrantID, audit.OutcomeDenied)
 				return nil, nil, errors.New("connection scope or current account permissions do not allow this tool")
 			}
@@ -212,6 +234,11 @@ func (h *Handler) addManagementTools(server *mcp.Server, p principal) {
 				result = events
 			} else if response.body.Len() > 0 && json.Unmarshal(response.body.Bytes(), &result) != nil {
 				return nil, nil, errors.New("invalid operation response; read current state before retrying a change")
+			}
+			if op.name == "get_resource_usage" && !slicesAllow(p, "backups.read") {
+				if report, ok := result.(map[string]any); ok {
+					delete(report, "backupStarts")
+				}
 			}
 			output := map[string]any{"result": result}
 			if op.name == "get_stack_setup" && h.deploymentInstructions != nil {

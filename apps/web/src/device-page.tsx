@@ -1,3 +1,7 @@
+import { Processes } from './resource-panels'
+import { usageByContainer, type Usage } from './container-list-utils'
+import { sortedBy } from './resource-usage'
+import { formatDockerMemory } from './metric-utils'
 import { useEffect, useMemo, useState } from 'react'
 import { ActionIcon, Button, Group, Menu, Stack, Table, Tabs, Text, Title, UnstyledButton } from '@mantine/core'
 import { IconChevronDown, IconDots, IconMinus, IconTerminal2, IconX } from '@tabler/icons-react'
@@ -146,12 +150,14 @@ function AgentDevicePage({ device, tab: rawTab, role, onNavigate, onRefresh, onD
       <Tabs.List mb="lg">
         <Tabs.Tab value="overview">Overview</Tabs.Tab>
         <Tabs.Tab value="metrics">Metrics</Tabs.Tab>
+        {device.agentId && device.platform === 'linux' && <Tabs.Tab value="processes">Processes</Tabs.Tab>}
         <Tabs.Tab value="containers" rightSection={containerCount ? <span className="vg-pill">{containerCount}</span> : undefined}>Containers</Tabs.Tab>
         <Tabs.Tab value="backups">Backups</Tabs.Tab>
         <Tabs.Tab value="settings">Settings</Tabs.Tab>
       </Tabs.List>
       <Tabs.Panel value="overview"><DeviceOverview device={device} host={host} onNavigate={onNavigate} onOpenTab={go} /></Tabs.Panel>
       <Tabs.Panel value="metrics"><DeviceMetrics device={device} /></Tabs.Panel>
+      {device.agentId && device.platform === 'linux' && <Tabs.Panel value="processes"><Processes key={device.id} device={device} /></Tabs.Panel>}
       <Tabs.Panel value="containers"><DeviceContainers device={device} host={host} onNavigate={onNavigate} /></Tabs.Panel>
       <Tabs.Panel value="backups"><Stack gap="lg"><DeviceBackups key={`setup-${device.id}`} deviceId={device.id} /><DeviceRuns key={device.id} deviceId={device.id} deviceName={device.name} /></Stack></Tabs.Panel>
       <Tabs.Panel value="settings"><Stack gap="lg"><DeviceInfo device={device} onReinstall={onReinstall} /><DeviceSettings key={device.id} device={device} onDeleted={onDeleted} onSaved={onRefresh} /></Stack></Tabs.Panel>
@@ -176,6 +182,10 @@ function AgentDevicePage({ device, tab: rawTab, role, onNavigate, onRefresh, onD
 const containerTone = (c: ContainerInfo): StatusTone => c.state === 'restarting' || c.status.includes('(unhealthy)') ? 'warn' : c.state === 'running' ? 'ok' : 'idle'
 
 function DeviceContainers({ device, host, onNavigate }: { device: Device; host: HostEntry | null; onNavigate: (route: Route) => void }) {
+  const [sort, setSort] = useState<{ key: keyof Usage; desc: boolean }>()
+  const usage = usageByContainer([device])
+  const get = (id: string) => usage.get(device.agentId + '/' + id.slice(0,12))
+  const header = (key: keyof Usage, title: string) => <Table.Th><UnstyledButton onClick={() => setSort({ key, desc: sort?.key !== key || !sort.desc })}>{title}{sort?.key === key && (sort.desc ? ' ↓' : ' ↑')}</UnstyledButton></Table.Th>
   const groups = useMemo(() => containersByStack(host?.containers ?? []), [host])
   if (!device.agentId) return <Text c="dimmed" size="sm">This device has no enrolled agent.</Text>
   if (!host) return <Text c="dimmed" size="sm">Loading containers…</Text>
@@ -185,11 +195,13 @@ function DeviceContainers({ device, host, onNavigate }: { device: Device; host: 
     {groups.map((group) => <Panel key={group.project || 'standalone'} title={group.project || 'Standalone containers'} count={group.rows.length} flush
       actions={group.project ? <Button size="xs" variant="subtle" onClick={() => onNavigate(route('stacks'))}>Stacks</Button> : undefined}>
       <div className="table-scroll"><Table className="vg-table" highlightOnHover verticalSpacing={8}>
-        <Table.Thead><Table.Tr><Table.Th>Container</Table.Th><Table.Th className="vg-wide">Image</Table.Th><Table.Th>Status</Table.Th><Table.Th className="vg-wide">Ports</Table.Th></Table.Tr></Table.Thead>
-        <Table.Tbody>{group.rows.map((c) => <Table.Tr key={c.id} className="device-row" tabIndex={0} onClick={() => onNavigate(route('containers', host.agentId, c.name))} onKeyDown={(e) => { if (e.key === 'Enter') onNavigate(route('containers', host.agentId, c.name)) }} aria-label={`Open container ${c.name}`}>
+        <Table.Thead><Table.Tr><Table.Th>Container</Table.Th><Table.Th className="vg-wide">Image</Table.Th><Table.Th>Status</Table.Th>{header('cpu', 'Host CPU')}{header('memoryBytes', 'Memory')}<Table.Th className="vg-wide">Ports</Table.Th></Table.Tr></Table.Thead>
+        <Table.Tbody>{(sort ? sortedBy(group.rows, c => get(c.id)?.[sort.key], sort.desc) : group.rows).map((c) => <Table.Tr key={c.id} className="device-row" tabIndex={0} onClick={() => onNavigate(route('containers', host.agentId, c.name))} onKeyDown={(e) => { if (e.key === 'Enter') onNavigate(route('containers', host.agentId, c.name)) }} aria-label={`Open container ${c.name}`}>
           <Table.Td><span className="vg-cell-name"><span className="vg-status-dot" data-tone={containerTone(c)} aria-hidden="true" /><span><b>{c.name}</b>{c.service && <small>{c.service}</small>}</span></span></Table.Td>
           <Table.Td className="vg-wide"><Text size="sm" ff="monospace" className="vg-ellipsis" title={c.image}>{c.image}</Text></Table.Td>
           <Table.Td><Text size="sm" c={containerTone(c) === 'warn' ? 'orange' : undefined}>{c.status || c.state}</Text></Table.Td>
+          <Table.Td>{get(c.id)?.cpu == null ? '—' : get(c.id)!.cpu!.toFixed(1) + '%'}</Table.Td>
+          <Table.Td>{get(c.id)?.memoryBytes == null ? '—' : formatDockerMemory(get(c.id)!.memoryBytes!)}</Table.Td>
           <Table.Td className="vg-wide"><Text size="xs" c="dimmed" className="vg-num">{c.ports?.filter((p) => p.publicPort).map((p) => `${p.publicPort}→${p.privatePort}`).join(', ') || '—'}</Text></Table.Td>
         </Table.Tr>)}</Table.Tbody>
       </Table></div>

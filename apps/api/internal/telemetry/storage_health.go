@@ -37,7 +37,7 @@ func (s postgresStore) LogStorageHealth(ctx context.Context, cfg RetentionConfig
 	rows, err := s.pool.Query(ctx, `SELECT relname, n_live_tup, n_dead_tup,
 		pg_table_size(relid), pg_indexes_size(relid), last_autovacuum, last_autoanalyze
 		FROM pg_stat_user_tables WHERE schemaname=current_schema() AND relname IN
-		('agent_telemetry','agent_telemetry_latest','telemetry_metric_rollups','telemetry_report_dedup','telemetry_metric_series') ORDER BY relname`)
+		('agent_telemetry','agent_telemetry_latest','telemetry_metric_rollups','telemetry_report_dedup','telemetry_metric_series','process_samples') ORDER BY relname`)
 	if err != nil {
 		logger.Error("telemetry table statistics unavailable", "error", err)
 		return

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	agentchannel "github.com/deranjer/vigara/apps/agent/internal/channel"
+	"github.com/deranjer/vigara/apps/agent/internal/collector"
 	dockercollector "github.com/deranjer/vigara/apps/agent/internal/collector/docker"
 	"github.com/deranjer/vigara/apps/agent/internal/composedeploy"
 	"github.com/deranjer/vigara/apps/agent/internal/dockerapi"
@@ -212,6 +213,7 @@ func runAgent(client *agentruntime.Client, logger *slog.Logger) error {
 		}
 		registerDocker(live, logger)
 		hostshell.Register(live)
+		live.Calls[protocol.MethodProcesses] = func(ctx context.Context, _ json.RawMessage) (any, error) { return collector.LiveProcesses(ctx) }
 		guardUpdates(live)
 		go live.Run(ctx)
 		return client.Run(ctx)
