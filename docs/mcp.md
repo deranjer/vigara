@@ -188,6 +188,14 @@ under `body` as documented in each tool's schema. The normal workflow is
 preview token and immutable image map. Poll `list_stack_deployments` afterward;
 queueing a job does not prove deployment succeeded. Git settings require the
 current settings version; placements require the current placement commit.
+
+To generate or edit secrets before the first save, call `get_stack` and pass
+`draft.version` and `draft.digest` together as `source: {version, digest}`.
+After a draft update, use the version and digest from that update response.
+The top-level digest on `get_stack` identifies the saved snapshot. When there
+are no draft files, use `source: {commit}` with `snapshot.commit` for edits
+to the saved revision.
+
 Encrypted environment edits return ciphertext and manifest contents to include
 in a subsequent draft update. Plaintext dotenv files remain prohibited.
 

@@ -58,6 +58,19 @@ type draft struct {
 	Version int64             `json:"version"`
 }
 
+type draftResponse struct {
+	draft
+	Digest string `json:"digest,omitempty"`
+}
+
+func (d draft) response(id string) draftResponse {
+	result := draftResponse{draft: d}
+	if d.Files != nil {
+		result.Digest = stack.Digest(stack.Snapshot{ID: id, Files: d.Files})
+	}
+	return result
+}
+
 func (d draft) hasChanges(saved stack.Snapshot) bool {
 	return d.Files != nil && (len(saved.Files) == 0 || !stack.Equal(d.Files, saved.Files))
 }
@@ -439,7 +452,7 @@ func (a *API) detail(w http.ResponseWriter, r *http.Request) {
 		d.Base, d.Files = s.Commit, nil
 	}
 	b, assigned := a.lookupTarget(ctx, s.ID)
-	respond(w, 200, map[string]any{"snapshot": s, "draft": d, "assigned": assigned, "agentId": b.AgentID, "projectName": b.ProjectName, "branch": repo.Branch, "digest": stack.Digest(s)})
+	respond(w, 200, map[string]any{"snapshot": s, "draft": d.response(s.ID), "assigned": assigned, "agentId": b.AgentID, "projectName": b.ProjectName, "branch": repo.Branch, "digest": stack.Digest(s)})
 }
 func (a *API) history(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.authorize(w, r, false); !ok {
@@ -519,7 +532,7 @@ func (a *API) putDraft(w http.ResponseWriter, r *http.Request) {
 		fail(w, e)
 		return
 	}
-	respond(w, 200, map[string]any{"base": d.Base, "files": d.Files, "version": d.Version, "digest": stack.Digest(stack.Snapshot{ID: id, Files: d.Files})})
+	respond(w, 200, d.response(id))
 }
 func (a *API) deleteDraft(w http.ResponseWriter, r *http.Request) {
 	u, ok := a.authorize(w, r, true)
