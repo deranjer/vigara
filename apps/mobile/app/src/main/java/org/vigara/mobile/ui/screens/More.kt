@@ -79,7 +79,7 @@ fun MoreScreen(user: User, onNavigate: (String) -> Unit) {
             MoreRow("Networks", "Docker networks per host") { onNavigate("resources/network") }
             MoreRow("Volumes", "Docker volumes per host") { onNavigate("resources/volume") }
             SectionTitle("This phone", Modifier.padding(horizontal = 16.dp))
-            MoreRow("Notifications", "Get alerts on this phone through ntfy or another push app") { onNavigate("notifications") }
+            MoreRow("Notifications", "Get alerts directly from Vigara or through UnifiedPush") { onNavigate("notifications") }
             MoreRow("Alert delivery", "Channels, phones and quiet hours") { onNavigate("channels") }
             SectionTitle("Integrations", Modifier.padding(horizontal = 16.dp))
             MoreRow("Claude and ChatGPT (MCP)", "Connection URL and connected applications") { onNavigate("mcp") }
@@ -163,7 +163,7 @@ fun AccountScreen(api: VigaraApi, user: User, onBack: () -> Unit, onUserChanged:
             OutlinedButton({
                 scope.launch {
                     // A signed-out phone should stop getting this server's alerts.
-                    if (org.vigara.mobile.push.Push.status.value.enabled) org.vigara.mobile.push.Push.disable(context, api)
+                    org.vigara.mobile.push.Push.disable(context, api)
                     val revoked = runCatching { api.postUnit("/api/auth/logout") }.isSuccess
                     api.forgetSession()
                     if (!revoked) android.widget.Toast.makeText(context, "Signed out locally. Revoke this phone under Remembered devices on the web.", android.widget.Toast.LENGTH_LONG).show()

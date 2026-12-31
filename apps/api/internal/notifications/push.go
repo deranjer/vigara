@@ -25,6 +25,8 @@ const maxPhonesPerUser = 10
 // Phone is one registered app install, as shown in settings. Endpoints and keys
 // never leave the server.
 type Phone struct {
+	Direct        bool       `json:"direct,omitempty"`
+	Queued        int        `json:"queued,omitempty"`
 	ID            string     `json:"id"`
 	Name          string     `json:"name"`
 	User          string     `json:"user"`
@@ -50,13 +52,13 @@ type phoneRow struct {
 
 // sendToPhones delivers to all phones, or one when phoneID is set. A phone
 // the distributor no longer knows is forgotten. Delivery succeeds when at
-// least one phone took the message, so a retry never repeats it on phones
+// least one direct queue or distributor accepted the message, so a retry never repeats it on phones
 // that already have it.
 func sendToPhones(ctx context.Context, pool *pgxpool.Pool, client *http.Client, vapid *notifytransport.VAPID, m Message, phoneID string) error {
-	query := `SELECT id::text,endpoint,p256dh,auth FROM push_phones ORDER BY created_at`
+	query := `SELECT id::text,COALESCE(endpoint,''),COALESCE(p256dh,''),COALESCE(auth,'') FROM push_phones ORDER BY direct_install IS NULL,created_at`
 	args := []any{}
 	if phoneID != "" {
-		query = `SELECT id::text,endpoint,p256dh,auth FROM push_phones WHERE id=$1`
+		query = `SELECT id::text,COALESCE(endpoint,''),COALESCE(p256dh,''),COALESCE(auth,'') FROM push_phones WHERE id=$1`
 		args = append(args, phoneID)
 	}
 	rows, err := pool.Query(ctx, query, args...)
@@ -78,6 +80,16 @@ func sendToPhones(ctx context.Context, pool *pgxpool.Pool, client *http.Client, 
 	var firstErr error
 	delivered := false
 	for _, p := range phones {
+		if p.endpoint == "" {
+			if err := queueDirect(ctx, pool, p.id, m, payload); err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+			} else {
+				delivered = true
+			}
+			continue
+		}
 		err := notifytransport.SendPush(ctx, client, vapid, p.endpoint, p.keys, payload, urgent)
 		switch {
 		case err == nil:
@@ -120,6 +132,7 @@ func (h *Handler) attachPhones(ctx context.Context, u auth.User, out *Settings) 
 // registerPush serves the phone endpoints. Every signed-in user may register
 // their own phones; admins also see and remove everyone's.
 func (h *Handler) registerPush(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/notifications/phones/{id}/stream", h.directStream)
 	mux.HandleFunc("GET /api/notifications/phones", h.listPhones)
 	mux.HandleFunc("PUT /api/notifications/phones", h.putPhone)
 	mux.HandleFunc("DELETE /api/notifications/phones/{id}", h.deletePhone)
@@ -172,14 +185,15 @@ func VAPIDSubject(explicit, publicURL string) string {
 }
 
 func (h *Handler) phones(ctx context.Context, u auth.User) ([]Phone, error) {
-	rows, err := h.pool.Query(ctx, `SELECT p.id::text,p.name,COALESCE(NULLIF(u.display_name,''),u.username),p.user_id::text=$1,p.created_at,p.last_success_at,COALESCE(p.last_error,'')
+	rows, err := h.pool.Query(ctx, `SELECT p.id::text,p.name,COALESCE(NULLIF(u.display_name,''),u.username),p.user_id::text=$1,p.created_at,p.last_success_at,COALESCE(p.last_error,''),p.direct_install IS NOT NULL,
+ (SELECT count(*) FROM direct_push_queue q WHERE q.phone_id=p.id AND q.created_at > now()-interval '24 hours')
  FROM push_phones p JOIN users u ON u.id=p.user_id WHERE $2 OR p.user_id::text=$1 ORDER BY p.created_at`, u.ID, u.Can(auth.PermHostsManage))
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Phone, error) {
 		var p Phone
-		return p, r.Scan(&p.ID, &p.Name, &p.User, &p.Mine, &p.CreatedAt, &p.LastSuccessAt, &p.LastError)
+		return p, r.Scan(&p.ID, &p.Name, &p.User, &p.Mine, &p.CreatedAt, &p.LastSuccessAt, &p.LastError, &p.Direct, &p.Queued)
 	})
 }
 
@@ -197,10 +211,11 @@ func (h *Handler) listPhones(w http.ResponseWriter, r *http.Request) {
 }
 
 type phoneRequest struct {
-	Name     string `json:"name"`
-	Endpoint string `json:"endpoint"`
-	P256DH   string `json:"p256dh"`
-	Auth     string `json:"auth"`
+	DirectInstall string `json:"directInstall"`
+	Name          string `json:"name"`
+	Endpoint      string `json:"endpoint"`
+	P256DH        string `json:"p256dh"`
+	Auth          string `json:"auth"`
 }
 
 func cleanPhoneName(name string) string {
@@ -228,6 +243,10 @@ func (h *Handler) putPhone(w http.ResponseWriter, r *http.Request) {
 	d.DisallowUnknownFields()
 	if d.Decode(&q) != nil {
 		http.Error(w, "invalid JSON request", 400)
+		return
+	}
+	if q.DirectInstall != "" {
+		h.putDirect(w, r, u, q)
 		return
 	}
 	if err := notifytransport.ValidatePushEndpoint(q.Endpoint); err != nil {

@@ -13,7 +13,7 @@ export type Channel = {
   /** Android channel only: the phones the viewer can see, and how many there are in all. */
   phones?: Phone[]; phoneCount?: number
 }
-export type Phone = { id: string; name: string; user: string; mine: boolean; createdAt: string; lastSuccessAt?: string; lastError?: string }
+export type Phone = { direct?: boolean; queued?: number; id: string; name: string; user: string; mine: boolean; createdAt: string; lastSuccessAt?: string; lastError?: string }
 export type NotificationSettings = { channels: Channel[]; quietHours: QuietHours; linksEnabled: boolean; canManage: boolean; canStore: boolean }
 
 export type ChannelKind = 'ntfy' | 'gotify' | 'discord'
@@ -67,15 +67,23 @@ const errorWords: Record<string, string> = {
   secrets_unreadable: 'Saved with a different server key; edit it and enter the token again',
   invalid_destination: 'The saved settings are invalid; edit the channel',
 }
-export const errorText = (code: string) => errorWords[code] ?? code.replace(/_/g, ' ')
+export function errorText(code: string, kind?: string): string {
+  const status = /^push_http_(\d{3})$/.exec(code)?.[1]
+  if (status === '401' || status === '403') return `Push server denied access (HTTP ${status}). Check publish permissions for the phone’s UnifiedPush endpoint.`
+  if (status) return `Push server refused the message (HTTP ${status})`
+  if (kind === 'android' && code === 'rejected') return 'Push server refused the message. Check the phone’s UnifiedPush registration and publish permissions.'
+  return errorWords[code] ?? code.replace(/_/g, ' ')
+}
 
 /** The channel's health in a few words, for the channels table. */
 export function channelStatus(channel: Channel, relative: (at: string) => string): { tone: StatusTone; text: string } {
   if (channel.kind === 'android' && !channel.phoneCount) return { tone: 'idle', text: 'No phones yet' }
   if (channel.target.startsWith('Cannot send: ')) return { tone: 'crit', text: errorText(channel.target.slice(13).replace(/ /g, '_')) }
-  if (channel.lastError) return { tone: 'crit', text: `${errorText(channel.lastError)}${channel.pending ? ` · ${channel.pending} waiting to retry` : ''}` }
+  if (channel.lastError) return { tone: 'crit', text: `${errorText(channel.lastError, channel.kind)}${channel.pending ? ` · ${channel.pending} waiting to retry` : ''}` }
   if (channel.pending) return { tone: 'info', text: `Sending ${channel.pending}` }
   const held = channel.held ? ` · ${channel.held} held for quiet hours` : ''
+  if (channel.kind === 'android' && channel.phones?.some((p) => p.queued)) return { tone: 'info', text: 'Waiting for phone confirmation' }
+  if (channel.lastDeliveredAt && channel.kind === 'android') return { tone: 'ok', text: `Last sent ${relative(channel.lastDeliveredAt)}${held}` }
   if (channel.lastDeliveredAt) return { tone: 'ok', text: `Last delivered ${relative(channel.lastDeliveredAt)}${held}` }
   return { tone: 'idle', text: `Nothing sent yet${held}` }
 }

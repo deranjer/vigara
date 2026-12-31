@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useState, type ReactNode } from 'react'
 import { Alert, Button, Group, Select, Stack, Text, Title, UnstyledButton } from '@mantine/core'
 import { Account } from './account'
 import type { ShellUser } from './app-shell'
@@ -6,7 +6,7 @@ import { RegistrySettings } from './registry-settings'
 import { GitSettings } from './git-settings'
 import { McpConnections } from './mcp-connections'
 import { NotificationSettingsPanel } from './notification-settings'
-import { useReleaseStatus } from './release-check'
+import { ReleaseContext } from './release-check'
 import { route as routeOf, type Route, type SettingsTab } from './route'
 import { ScheduledTasks } from './scheduled-tasks'
 import { StackProfiles } from './stack-profiles'
@@ -31,6 +31,8 @@ export const settingsSections: Section[] = [
 /** Everything configured once, under one left-hand menu. Sections a role cannot change are left out. */
 export function Settings({ user, route, onNavigate, onUserChanged, onSessionExpired }: Props) {
   const isAdmin = user.role === 'admin'
+  const release = useContext(ReleaseContext)
+  const update = isAdmin && release.updateAvailable ? `Update available: ${release.latest}` : undefined
   const sections = settingsSections.filter((s) => user.role === 'restricted' ? s.id === 'account' : isAdmin || !s.admin)
   const current = sections.find((s) => s.id === route.id) ?? sections[0]
   const go = (id: string) => onNavigate(routeOf('settings', id))
@@ -40,11 +42,14 @@ export function Settings({ user, route, onNavigate, onUserChanged, onSessionExpi
     <nav className="vg-snav" aria-label="Settings sections">
       {groups.map(({ group, items }) => <div key={group} className="vg-snav-group">
         <span className="vg-snav-label">{group}</span>
-        {items.map((s) => <UnstyledButton key={s.id} className="vg-snav-item" data-active={s.id === current.id || undefined} aria-current={s.id === current.id ? 'page' : undefined} onClick={() => go(s.id)}>{s.label}</UnstyledButton>)}
+        {items.map((s) => <UnstyledButton key={s.id} className="vg-snav-item" data-active={s.id === current.id || undefined} aria-current={s.id === current.id ? 'page' : undefined} onClick={() => go(s.id)}>
+          {s.label}
+          {s.id === 'agents' && update && <span className="vg-nav-dot" role="img" title={update} aria-label={update} />}
+        </UnstyledButton>)}
       </div>)}
     </nav>
     <Select className="vg-snav-select" aria-label="Settings section" value={current.id} allowDeselect={false} onChange={(v) => { if (v) go(v) }}
-      data={groups.map(({ group, items }) => ({ group, items: items.map((s) => ({ value: s.id, label: s.label })) }))} />
+      data={groups.map(({ group, items }) => ({ group, items: items.map((s) => ({ value: s.id, label: s.id === 'agents' && update ? s.label + ' · Update available' : s.label })) }))} />
     <Stack gap="md" className="vg-settings-body">
       <div><Title order={1}>{current.title}</Title><Text c="dimmed" size="sm" mt={4}>{current.detail}</Text></div>
       <SectionBody id={current.id} user={user} onNavigate={onNavigate} onUserChanged={onUserChanged} onSessionExpired={onSessionExpired} />
@@ -97,7 +102,7 @@ function ProfilesSection({ onNavigate }: { onNavigate: (route: Route) => void })
 }
 
 function AgentsSection({ onNavigate }: { onNavigate: (route: Route) => void }) {
-  const release = useReleaseStatus()
+  const release = useContext(ReleaseContext)
   return <Stack gap="md" maw={760}>
     <Panel title="Vigara server">
       <Group justify="space-between" align="flex-start" wrap="wrap">

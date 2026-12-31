@@ -44,11 +44,19 @@ Discord delivery waits for server confirmation, disables allowed mentions, and b
 
 ## Vigara app (Android)
 
-Phones running the Vigara app receive alerts as notifications through [UnifiedPush](https://unifiedpush.org/), so the phone needs a UnifiedPush app such as ntfy (from F-Droid or Google Play). In the app, More > Notifications turns notifications on: the app registers with the push app and sends its push endpoint and Web Push keys to the server. Anyone who can sign in can register their own phones (up to ten); Settings > Notifications on the web lists them under **Phones**, where each person can send a test or remove theirs, and administrators see everyone's.
+In the Android app, **More > Notifications** defaults to direct delivery for new setups. The phone maintains a WebSocket to
+`/api/notifications/phones/{id}/stream` with its signed-in session. Use HTTPS and forward WebSocket upgrades.
+Android can suspend delivery in the background. See [mobile settings](mobile.md#notifications) for battery guidance.
 
-Each alert is encrypted on the Vigara server for the phone (RFC 8291, `aes128gcm`) before it is posted to the push endpoint (RFC 8030), so the push app and its server, for example the public ntfy.sh, only relay ciphertext. Critical alerts are sent with high urgency. On the phone, alerts land in three Android notification categories (Critical alerts, Warnings, Cleared alerts) whose sound and importance can be changed in Android settings; a cleared alert replaces its firing notification, and tapping one opens Alerts.
+Anyone who can sign in can register their own phones (up to ten); Settings > Notifications on the web lists them under **Phones**, where each person can send a test or remove theirs, and administrators see everyone's.
 
-The channel sends each alert to every registered phone and counts as delivered when at least one phone took it. A phone whose push app no longer knows the endpoint (HTTP 404 or 410) is removed. Signing out of the app, or turning notifications off, removes the phone. Pushes are signed with the server's VAPID key (RFC 8292), which Vigara creates on first start and keeps in the database; the app registers with its public key, so push apps that require one work and push servers that bind endpoints to it accept only this server's pushes. The contact sent with the key is `VIGARA_VAPID_SUBJECT` (a `mailto:` address or `https:` URL) when set, else `VIGARA_PUBLIC_URL` when it is `https:`, else `mailto:vigara@localhost`.
+For direct phones, the server queues up to 100 messages per phone for delivery within 24 hours.
+The phone confirms each message after posting it to Android. Removing a phone deletes its queue.
+The app channel counts a successful enqueue or an accepted UnifiedPush send as sent. Check the individual phone for confirmation.
+
+**UnifiedPush** remains available for phones with a distributor such as ntfy. Each UnifiedPush alert is encrypted on the Vigara server for the phone (RFC 8291, `aes128gcm`) before it is posted to the push endpoint (RFC 8030), so the push app and its server, for example the public ntfy.sh, only relay ciphertext. Critical alerts are sent with high urgency. On the phone, alerts land in three Android notification categories (Critical alerts, Warnings, Cleared alerts) whose sound and importance can be changed in Android settings; a cleared alert replaces its firing notification, and tapping one opens Alerts.
+
+The channel sends each alert to every registered phone. A phone whose push app no longer knows the endpoint (HTTP 404 or 410) is removed. Signing out of the app, or turning notifications off, removes the phone. UnifiedPush messages are signed with the server's VAPID key (RFC 8292), which Vigara creates on first start and keeps in the database; the app registers with its public key, so push apps that require one work and push servers that bind endpoints to it accept only this server's pushes. The contact sent with the key is `VIGARA_VAPID_SUBJECT` (a `mailto:` address or `https:` URL) when set, else `VIGARA_PUBLIC_URL` when it is `https:`, else `mailto:vigara@localhost`.
 
 The server posts to whatever HTTP or HTTPS endpoint the push app hands out, which can be a LAN address for a self-hosted ntfy. Endpoints are only accepted from signed-in users.
 

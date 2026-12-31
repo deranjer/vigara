@@ -5,6 +5,17 @@ const channel: Channel = { id: 'ntfy', kind: 'ntfy', name: 'ntfy', source: 'sett
 const rel = () => '5 min ago'
 
 describe('notification settings', () => {
+  it('explains phone rejections without suggesting channel credentials', () => {
+    const phone = { ...channel, kind: 'android', phoneCount: 1, lastError: 'rejected' }
+    expect(channelStatus(phone, rel).text).toContain('UnifiedPush')
+    expect(errorText('push_http_403', 'android')).toContain('denied access (HTTP 403)')
+    expect(errorText('push_http_400', 'android')).toContain('HTTP 400')
+  })
+  it('does not report a queued direct alert as delivered', () => {
+    const phone = { id: 'phone', name: 'Pixel', mine: true, user: 'Sam', createdAt: 'x', direct: true, queued: 1 }
+    const app = { ...channel, kind: 'android', phoneCount: 1, phones: [phone], lastDeliveredAt: 'x' }
+    expect(channelStatus(app, rel).text).toBe('Waiting for phone confirmation')
+  })
   it('words channel health', () => {
     expect(channelStatus(channel, rel)).toEqual({ tone: 'idle', text: 'Nothing sent yet' })
     expect(channelStatus({ ...channel, lastDeliveredAt: 'x', held: 2 }, rel)).toEqual({ tone: 'ok', text: 'Last delivered 5 min ago · 2 held for quiet hours' })

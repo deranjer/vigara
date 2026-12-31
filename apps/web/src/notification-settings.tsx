@@ -32,6 +32,19 @@ export function NotificationSettingsPanel() {
   const [removeError, setRemoveError] = useState('')
   const load = () => call<NotificationSettings>('GET', '/api/notifications').then((s) => { setSettings(s); setDraft(draftOf(s)); setError('') }).catch((e: unknown) => setError(e instanceof Error ? e.message : 'Notification settings could not be loaded.'))
   useEffect(() => { void load() }, [])
+  // Refresh phone confirmations without discarding unsaved routing or quiet hours.
+  const hasDirect = settings?.channels.some((c) => c.phones?.some((p) => p.direct))
+  useEffect(() => {
+    if (!hasDirect) return
+    let active = true
+    const timer = window.setInterval(() => {
+      if (document.hidden) return
+      void call<NonNullable<Channel['phones']>>('GET', '/api/notifications/phones').then((phones) => {
+        if (active) setSettings((s) => s && ({ ...s, channels: s.channels.map((c) => c.kind === 'android' ? { ...c, phones } : c) }))
+      }).catch(() => { /* Keep the last known state until the next refresh. */ })
+    }, 15000)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [hasDirect])
   const dirty = useMemo(() => !!settings && !!draft && !sameSettings(draftOf(settings), draft), [settings, draft])
   if (!settings || !draft) return error ? <Alert color="red">{error}</Alert> : <Group justify="center" p="xl"><Loader size="sm" /></Group>
   const manage = settings.canManage
@@ -46,10 +59,10 @@ export function NotificationSettingsPanel() {
     })
       .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Settings could not be saved.')).finally(() => setBusy(false))
   }
-  const test = (id: string) => {
+  const test = ({ id, kind }: Channel) => {
     setTests((t) => ({ ...t, [id]: 'Sending…' }))
     call<{ ok: boolean; error?: string }>('POST', `/api/notifications/channels/${id}/test`)
-      .then((r) => setTests((t) => ({ ...t, [id]: r.ok ? 'Sent. Check your device.' : `Failed: ${errorText(r.error ?? '')}` })))
+      .then((r) => setTests((t) => ({ ...t, [id]: r.ok ? (kind === 'android' ? 'Test accepted. Check your phone.' : 'Sent. Check your device.') : `Failed: ${errorText(r.error ?? '', kind)}` })))
       .catch((e: unknown) => setTests((t) => ({ ...t, [id]: e instanceof Error ? e.message : 'Failed' })))
   }
   const remove = (c: Channel) => {
@@ -75,9 +88,9 @@ export function NotificationSettingsPanel() {
         <Table.Tbody>{channels.map((c) => { const s = channelStatus(c, (at) => relativeTime(at)); return <Table.Tr key={c.id}>
           <Table.Td><Text size="sm" fw={600}>{c.name}</Text>{channelSubtitle(c) && <Text size="xs" c="dimmed">{channelSubtitle(c)}</Text>}<Text size="xs" c="dimmed" ff="monospace" className="vg-narrow vg-break">{c.target}</Text></Table.Td>
           <Table.Td className="vg-wide"><Text size="sm" c="dimmed" ff="monospace">{c.target}</Text></Table.Td>
-          <Table.Td><StatusText tone={s.tone}>{s.text}</StatusText>{tests[c.id] && <Text size="xs" c="dimmed" mt={2}>{tests[c.id]}</Text>}</Table.Td>
+          <Table.Td><StatusText tone={s.tone}>{s.text}</StatusText>{tests[c.id] && tests[c.id] !== `Failed: ${s.text}` && <Text size="xs" c="dimmed" mt={2}>{tests[c.id]}</Text>}</Table.Td>
           <Table.Td className="vg-num"><Group gap="xs" justify="flex-end" wrap="nowrap">
-            {manage && (c.kind !== 'android' || !!c.phoneCount) && !c.target.startsWith('Cannot send') && <Button size="xs" variant="default" onClick={() => test(c.id)} loading={tests[c.id] === 'Sending…'}>Send test</Button>}
+            {manage && (c.kind !== 'android' || !!c.phoneCount) && !c.target.startsWith('Cannot send') && <Button size="xs" variant="default" onClick={() => test(c)} loading={tests[c.id] === 'Sending…'}>Send test</Button>}
             {manage && c.source === 'settings' && <Menu position="bottom-end" withinPortal>
               <Menu.Target><ActionIcon variant="subtle" color="gray" aria-label={`More for ${c.name}`}><IconDots size={16} /></ActionIcon></Menu.Target>
               <Menu.Dropdown>
@@ -192,7 +205,7 @@ function PhonesPanel({ channel, admin, onChanged }: { channel: Channel; admin: b
   const test = (id: string) => {
     setStatus((s) => ({ ...s, [id]: 'Sending…' }))
     call<{ ok: boolean; error?: string }>('POST', `/api/notifications/phones/${id}/test`)
-      .then((r) => { setStatus((s) => ({ ...s, [id]: r.ok ? 'Sent. Check the phone.' : `Failed: ${errorText(r.error ?? '')}` })); if (!r.ok) onChanged() })
+      .then((r) => { setStatus((s) => ({ ...s, [id]: r.ok ? (phones.find((p) => p.id === id)?.direct ? 'Test queued for direct delivery.' : 'Sent. Check the phone.') : `Failed: ${errorText(r.error ?? '', 'android')}` })); if (!r.ok) onChanged() })
       .catch((e: unknown) => setStatus((s) => ({ ...s, [id]: e instanceof Error ? e.message : 'Failed' })))
   }
   const remove = (id: string) => {
@@ -204,15 +217,16 @@ function PhonesPanel({ channel, admin, onChanged }: { channel: Channel; admin: b
   return <Panel title="Phones" count={phones.length} flush>
     {phones.length === 0 ? <Stack gap={6} p="md">
       <Text size="sm">{admin && channel.phoneCount ? 'None of the registered phones are yours.' : 'No phones yet.'} Install the Vigara Android app, sign in, and turn on notifications under More › Notifications.</Text>
-      <Text size="sm" c="dimmed">Alerts reach the phone through UnifiedPush, so it also needs a push app such as ntfy. They are encrypted on this server, so the push app only relays them.</Text>
+      <Text size="sm" c="dimmed">Direct delivery connects to this server without another app. You can also choose UnifiedPush on the phone.</Text>
     </Stack> : <div className="table-scroll"><Table verticalSpacing="sm">
       <Table.Thead><Table.Tr><Table.Th>Phone</Table.Th><Table.Th>Status</Table.Th><Table.Th /></Table.Tr></Table.Thead>
       <Table.Tbody>{phones.map((p) => <Table.Tr key={p.id}>
-        <Table.Td><Text size="sm" fw={600}>{p.name}</Text><Text size="xs" c="dimmed">{p.mine ? 'You' : p.user} · added {relativeTime(p.createdAt)}</Text></Table.Td>
-        <Table.Td>{p.lastError ? <StatusText tone="crit">{errorText(p.lastError)}</StatusText>
+        <Table.Td><Text size="sm" fw={600}>{p.name}</Text><Text size="xs" c="dimmed">{p.mine ? 'You' : p.user} · {p.direct ? 'Direct' : 'UnifiedPush'} · added {relativeTime(p.createdAt)}</Text></Table.Td>
+        <Table.Td>{p.lastError ? <StatusText tone="crit">{errorText(p.lastError, 'android')}</StatusText>
+          : p.queued ? <StatusText tone="info">{p.queued} awaiting confirmation</StatusText>
           : p.lastSuccessAt ? <StatusText tone="ok">Last delivered {relativeTime(p.lastSuccessAt)}</StatusText>
           : <StatusText tone="idle">Nothing sent yet</StatusText>}
-          {status[p.id] && <Text size="xs" c="dimmed" mt={2}>{status[p.id]}</Text>}</Table.Td>
+          {status[p.id] && status[p.id] !== `Failed: ${errorText(p.lastError ?? '', 'android')}` && <Text size="xs" c="dimmed" mt={2}>{status[p.id]}</Text>}</Table.Td>
         <Table.Td className="vg-num"><Group gap="xs" justify="flex-end">
           <Button size="xs" variant="default" onClick={() => test(p.id)} loading={status[p.id] === 'Sending…'}>Send test</Button>
           <Button size="xs" variant="subtle" color="red" onClick={() => remove(p.id)} loading={busy === p.id}>Remove</Button>

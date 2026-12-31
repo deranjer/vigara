@@ -138,8 +138,12 @@ private fun MainShell(api: VigaraApi, user: User, onUserChanged: (User) -> Unit,
     val tabRoutes = tabs.map { it.route }.toSet()
     val go = { route: String -> if (route in tabRoutes) nav.goTab(route) else nav.navigate(route) }
     val activity = androidx.activity.compose.LocalActivity.current
-    // An enabled phone re-registers on start so the server always has its current endpoint.
-    LaunchedEffect(user.id, activity) { activity?.let { Push.refresh(it) } }
+    // Resume direct monitoring or refresh the UnifiedPush endpoint for this account.
+    LaunchedEffect(user.id, activity) { activity?.let { Push.refresh(it, user.id) } }
+    androidx.lifecycle.compose.LifecycleResumeEffect(user.id) {
+        activity?.let { Push.startDirect(it) }
+        onPauseOrDispose { }
+    }
     val openRequest by Push.openRequest.collectAsState()
     LaunchedEffect(openRequest) { openRequest?.let { go(it); Push.openRequest.value = null; openAlerts.refresh() } }
     val backStack by nav.currentBackStackEntryAsState()

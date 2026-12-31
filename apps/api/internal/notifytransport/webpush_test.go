@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 )
 
@@ -53,7 +54,7 @@ func TestSendPushStatuses(t *testing.T) {
 	for _, tc := range []struct {
 		status          int
 		ok, gone, retry bool
-	}{{201, true, false, false}, {200, true, false, false}, {410, false, true, false}, {404, false, true, false}, {429, false, false, true}, {503, false, false, true}, {400, false, false, false}} {
+	}{{201, true, false, false}, {200, true, false, false}, {410, false, true, false}, {404, false, true, false}, {429, false, false, true}, {503, false, false, true}, {400, false, false, false}, {401, false, false, false}, {403, false, false, false}} {
 		var headers http.Header
 		var size int
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -68,6 +69,9 @@ func TestSendPushStatuses(t *testing.T) {
 			t.Fatalf("status %d: err=%v", tc.status, err)
 		}
 		if err != nil {
+			if !tc.retry && !tc.gone && err.(*DeliveryError).ErrorCode() != "push_http_"+strconv.Itoa(tc.status) {
+				t.Fatalf("status %d: missing rejection status in %v", tc.status, err)
+			}
 			if d, _ := err.(*DeliveryError); d.Temporary() != tc.retry {
 				t.Fatalf("status %d: temporary=%v", tc.status, d.Temporary())
 			}

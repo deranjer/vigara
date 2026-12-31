@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { createContext, useEffect, useState } from 'react'
 import { compareSemver } from './semver'
 
 export type ReleaseStatus = { version: string; revision?: string; text: string; latest?: string; updateAvailable: boolean; checking: boolean }
@@ -24,8 +24,11 @@ async function check(): Promise<Result> {
   return { version, revision: server.revision, latest, updateAvailable, text }
 }
 
+const initialStatus: ReleaseStatus = { version: 'Vigara', text: 'Loading version', updateAvailable: false, checking: true }
+export const ReleaseContext = createContext(initialStatus)
+
 export function useReleaseStatus() {
-  const [status, setStatus] = useState<ReleaseStatus>({ version: 'Vigara', text: 'Loading version', updateAvailable: false, checking: true })
+  const [status, setStatus] = useState(initialStatus)
   useEffect(() => {
     let active = true
     const load = () => check().then(result => { if (active) setStatus({ ...result, checking: false }) })
