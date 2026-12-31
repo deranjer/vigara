@@ -1,13 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MantineProvider } from '@mantine/core'
+import { ReleaseContext } from './release-check'
 import { Settings } from './settings'
 import { ScheduledTasks } from './scheduled-tasks'
 import { parseRoute, route } from './route'
 
-const render = (role: string, id: string) => renderToStaticMarkup(<MantineProvider><Settings user={{ id: 'u1', username: 'sam', displayName: 'Sam', role }} route={route('settings', id)} onNavigate={() => undefined} onUserChanged={() => undefined} onSessionExpired={() => undefined} /></MantineProvider>)
+const render = (role: string, id: string, updateAvailable = false) => renderToStaticMarkup(<MantineProvider><ReleaseContext.Provider value={{ version: "v1", text: "", latest: "v2", checking: false, updateAvailable }}><Settings user={{ id: 'u1', username: 'sam', displayName: 'Sam', role }} route={route('settings', id)} onNavigate={() => undefined} onUserChanged={() => undefined} onSessionExpired={() => undefined} /></ReleaseContext.Provider></MantineProvider>)
 
 describe('settings', () => {
+  it('marks Agents & updates for admins when a server update is available', () => {
+    const html = render('admin', 'account', true)
+    expect(html).toContain('Agents &amp; updates<span class="vg-nav-dot"')
+    expect(html).toContain('Update available: v2')
+    expect(render('admin', 'account')).not.toContain('vg-nav-dot')
+    expect(render('operator', 'account', true)).not.toContain('vg-nav-dot')
+  })
   it('hides server sections from people who cannot change them', () => {
     const html = render('operator', 'tasks')
     expect(html).toContain('Account')

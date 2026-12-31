@@ -143,7 +143,9 @@ class VigaraApi(context: Context) {
         .cookieJar(jar)
         .addInterceptor { chain ->
             val request = chain.request()
-            renewIfNeeded(request)
+            // Direct monitoring must never extend a remembered login in the background.
+            // Let the socket handshake report 401 once its current cookie expires.
+            if (foreground || request.tag() != DIRECT_ALERTS) renewIfNeeded(request)
             chain.proceed(request)
         }
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -293,6 +295,12 @@ class VigaraApi(context: Context) {
             })
         awaitClose { socket.cancel() }
     }
+
+    private val DIRECT_ALERTS = Any()
+
+    /** Uses the same session cookie, TLS settings and ping interval as other streams. */
+    internal fun directSocket(phoneId: String, listener: WebSocketListener): WebSocket =
+        http.newWebSocket(Request.Builder().url(url("/api/notifications/phones/$phoneId/stream")).tag(DIRECT_ALERTS).build(), listener)
 
     /** The session cookie as a Cookie header, for WebViews that must share the sign-in. */
     fun cookiesFor(path: String): List<Cookie> = jar.loadForRequest(url(path))

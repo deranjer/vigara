@@ -15,7 +15,7 @@ import org.vigara.mobile.ui.common.*
 @Serializable private data class Delivery(val critical: Boolean, val warning: Boolean, val resolved: Boolean)
 @Serializable private data class Quiet(val enabled: Boolean, val start: String, val end: String, val timezone: String)
 @Serializable private data class Destination(val url: String = "", val topic: String = "")
-@Serializable private data class Phone(val id: String, val name: String, val user: String, val mine: Boolean)
+@Serializable private data class Phone(val id: String, val name: String, val user: String, val mine: Boolean, val direct: Boolean = false, val queued: Int = 0)
 @Serializable private data class Channel(
     val id: String, val name: String, val kind: String, val source: String, val target: String, val route: Delivery,
     val config: Destination? = null, val phones: List<Phone> = emptyList(), val lastError: String = "",
@@ -63,9 +63,10 @@ fun ChannelsScreen(api: VigaraApi, onBack: () -> Unit) {
                                 }
                             }
                             c.phones.forEach { phone ->
-                                Text("${phone.name} · ${phone.user}")
+                                Text("${phone.name} · ${phone.user} · ${if (phone.direct) "Direct" else "UnifiedPush"}")
+                                if (phone.queued > 0) Text("${phone.queued} awaiting confirmation")
                                 if (phone.mine || settings.canManage) {
-                                    Operation("Test phone") { api.testDelivery("phones/${phone.id}/test"); message = "Test sent to ${phone.name}" }
+                                    Operation("Test phone") { api.testDelivery("phones/${phone.id}/test"); message = if (phone.direct) "Test queued for ${phone.name}" else "Test sent to ${phone.name}" }
                                     Operation("Remove phone", confirm = "Stop sending alerts to ${phone.name}?") {
                                         api.delete("$notifications/phones/${phone.id}")
                                         loaded.refresh()

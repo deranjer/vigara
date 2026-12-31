@@ -19,7 +19,7 @@ operator console: you sign in with a normal Vigara user and it calls the same `/
 | Stacks | File drafts, environment secrets, imports, Git setup, history, revision loading, deployment plans, reconciliation, comparisons, tags, removal preview, publications and profile bindings |
 | Image updates | Checks, tracking tags, ignored containers, global maintenance, stack policy exclusions and confirmed service updates |
 | Alerts | Acknowledge, mute, notes, timeline, rule creation, editing and toggles |
-| Delivery | UnifiedPush, phone management, ntfy, Gotify, Discord, quiet hours and routing |
+| Delivery | Direct alerts, UnifiedPush, phone management, ntfy, Gotify, Discord, quiet hours and routing |
 | Backups | Fleet policies, history, uncovered named volumes, recovery and snapshot downloads |
 | Administration | Users, global roles, scheduled tasks, bundle retention, recent audit events and MCP instructions |
 
@@ -40,10 +40,21 @@ from Android backup and device transfer, and cleared on sign-out or when the ser
 
 ## Notifications
 
-More > Notifications turns on push notifications for this phone. They are delivered through
-[UnifiedPush](https://unifiedpush.org/), so the phone needs a push app such as ntfy (F-Droid or Google Play); the app
-has no Google or Firebase dependency. Vigara registers the phone with the server, encrypts each alert for it and signs
-the push with the server's VAPID key. Alerts arrive in three Android categories (Critical, Warnings, Cleared) whose
+In **More > Notifications**, choose a delivery method and turn on notifications. Direct is the default for new setups.
+Existing UnifiedPush registrations stay active. To switch, turn notifications off, choose the other method and turn them back on.
+
+**Direct** keeps an authenticated WebSocket open to your server and shows an ongoing connection notification.
+Use HTTPS and allow WebSocket upgrades through your reverse proxy. Keep your VPN connected if the server needs it.
+If your session expires while monitoring in the background, reopen Vigara to renew it or sign in again. No Firebase account or separate app is required.
+
+Deep sleep, Battery Saver and network changes can delay alerts. Open **Vigara app info** from the Notifications screen,
+then look for **App battery usage > Allow background usage > Unrestricted**. This can use more battery and does not
+guarantee immediate delivery. Reopen Vigara after a force-stop. When the connection returns, the server offers the
+latest 100 unconfirmed messages per phone from the previous 24 hours. Use a second channel for time-sensitive alerts.
+
+**UnifiedPush** uses a separate [distributor](https://unifiedpush.org/) such as ntfy and encrypts alerts for your phone.
+
+Alerts arrive in three Android categories (Critical, Warnings, Cleared) whose
 sound can be changed in Android settings, and tapping one opens Alerts. Signing out removes the phone. Which alerts are
 sent, and quiet hours, are set by an administrator; see [Notification channels](notification-channels.md#vigara-app-android).
 

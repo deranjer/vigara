@@ -7,7 +7,7 @@ import { IconArchive, IconArrowUpCircle, IconBell, IconBox, IconCheck, IconChevr
 import { navSection, route as routeOf, type Route, type Section } from './route'
 import { alertsChangedEvent, openCount } from './alerts-utils'
 import { deviceScopeAtom } from './scope'
-import { useReleaseStatus } from './release-check'
+import { ReleaseContext, useReleaseStatus } from './release-check'
 import { settingsSections } from './settings'
 import '@mantine/spotlight/styles.css'
 
@@ -185,7 +185,7 @@ export function AppFrame({ user, route, onNavigate, onLogout, children }: { user
   const go = (key: NavKey) => onNavigate(routeOf(key))
   const moreItems = primary.filter((item) => !phoneTabs.includes(item.key)).concat([settingsItem])
   const release = useReleaseStatus()
-  const updateDot = isAdmin && release.updateAvailable ? `Update available: ${release.latest}` : undefined
+  const updateDot = isAdmin && release.updateAvailable ? `Agents & updates · Update available: ${release.latest}` : undefined
 
   return <AppShell layout="alt" header={{ height: 52 }} navbar={{ width: 232, breakpoint: 'sm', collapsed: { mobile: true } }} footer={phone ? { height: 62 } : undefined} padding="lg">
     <AppShell.Header className="vg-topbar">
@@ -211,7 +211,7 @@ export function AppFrame({ user, route, onNavigate, onLogout, children }: { user
         <div className="vg-rail-account"><UserMenu user={user} onNavigate={onNavigate} onLogout={onLogout} /></div>
       </div>
     </AppShell.Navbar>
-    <AppShell.Main>{children}</AppShell.Main>
+    <AppShell.Main><ReleaseContext.Provider value={release}>{children}</ReleaseContext.Provider></AppShell.Main>
     {phone && <AppShell.Footer className="vg-tabbar" component="nav" aria-label="Main navigation">
       {phoneNav.map((key) => { const item = navItems.find((p) => p.key === key) ?? settingsItem; const Icon = item.icon; const c = count[key]; return <UnstyledButton key={key} className="vg-tab" data-active={active === key || undefined} aria-current={active === key ? 'page' : undefined} onClick={() => go(key)}><span className="vg-tab-icon"><Icon size={21} stroke={1.7} aria-hidden="true" />{c?.hot && <span className="vg-tab-badge">{c.value}</span>}</span>{item.label}</UnstyledButton> })}
       {!restricted && <Menu position="top-end" width={200} withinPortal>

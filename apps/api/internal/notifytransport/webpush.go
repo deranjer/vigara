@@ -15,6 +15,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -157,7 +158,7 @@ func SendPush(ctx context.Context, client *http.Client, vapid *VAPID, endpoint s
 	case code >= 500:
 		return &DeliveryError{target: PushTargetID, reason: "server_error", temporary: true}
 	default:
-		return &DeliveryError{target: PushTargetID, reason: "rejected"}
+		return &DeliveryError{target: PushTargetID, reason: "push_http_" + strconv.Itoa(code)}
 	}
 }
 

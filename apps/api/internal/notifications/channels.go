@@ -201,6 +201,8 @@ func (r *Registry) Run(ctx context.Context, logger Logger) {
 	r.sync()
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
+	expiry := time.NewTicker(15 * time.Minute)
+	defer expiry.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -211,6 +213,11 @@ func (r *Registry) Run(ctx context.Context, logger Logger) {
 			}
 			r.mu.Unlock()
 			return
+		case <-expiry.C:
+			// Offline phones may receive no more alerts to trigger queue pruning.
+			if _, err := r.pool.Exec(ctx, `DELETE FROM direct_push_queue WHERE created_at <= now() - interval '24 hours'`); err != nil {
+				safeLog(logger, "direct notification cleanup failed", PushChannelID, "cleanup_failed")
+			}
 		case <-ticker.C:
 			var stamp string
 			if err := r.pool.QueryRow(ctx, `SELECT COALESCE(max(updated_at)::text,'')||count(*)::text FROM notification_channels`).Scan(&stamp); err == nil && stamp != r.stamp() {
